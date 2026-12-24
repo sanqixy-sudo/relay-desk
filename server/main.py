@@ -510,7 +510,7 @@ CONTACT_SQL = """SELECT u.*,s.blocked,s.verify_exempt,s.verify_interval_minutes,
     c.note,c.tag,c.pinned,c.trusted,c.muted_until,c.strikes,m.text preview,m.kind,m.created_at last_time
     FROM users u LEFT JOIN contacts c USING(user_id) LEFT JOIN user_status s USING(user_id)
     LEFT JOIN verification_attempts v USING(user_id)
-    LEFT JOIN messages m ON m.id=(SELECT max(id) FROM messages WHERE user_id=u.user_id AND delivery_status!='held')"""
+    LEFT JOIN messages m ON m.id=(SELECT max(id) FROM messages WHERE user_id=u.user_id AND delivery_status!='held' AND retracted_at IS NULL)"""
 
 
 @api.get("/users")
@@ -641,7 +641,7 @@ async def edit(uid: int, d: dict):
 async def history(uid: int, before: int = 2**62):
     return rows(
         """SELECT m.*,EXISTS(SELECT 1 FROM inbox i WHERE i.uid=m.user_id AND i.message_id=m.id AND i.status='failed') retry
-        FROM messages m WHERE user_id=? AND delivery_status!='held' AND id<? ORDER BY id DESC LIMIT 100""",
+        FROM messages m WHERE user_id=? AND delivery_status!='held' AND retracted_at IS NULL AND id<? ORDER BY id DESC LIMIT 100""",
         uid,
         before,
     )[::-1]
@@ -654,13 +654,14 @@ async def send(uid: int, request: Request):
         "联系人不存在或已被屏蔽",
     )
     tg = relay.client()
+    admin = bot.ADMIN_ID
     async with request.form(max_files=1, max_fields=4) as form:
         text = str(form.get("text", "")).strip()
         file = form.get("file")
         reply = None
         if form.get("reply"):
             ref = first(
-                "SELECT user_message_id FROM messages WHERE user_id=? AND delivery_status!='held' AND id=?",
+                "SELECT user_message_id FROM messages WHERE user_id=? AND delivery_status!='held' AND retracted_at IS NULL AND id=?",
                 uid,
                 int(form["reply"]),
             )
@@ -697,28 +698,24 @@ async def send(uid: int, request: Request):
         user_message_id=sent.message_id,
     )
     run(
-        "UPDATE messages SET delivery_status='delivered',delivered_count=1 WHERE id=?",
+        "UPDATE messages SET delivery_status='delivered',delivered_count=1,admin_chat_id=? WHERE id=?",
+        admin,
         row,
     )
     bot.mark_read(uid)
     if cfg.auto_trust and not menu.trusted(uid):
         menu.trust(uid, True)
-    copy = await relay.quiet(tg.copy_message, bot.ADMIN_ID, uid, sent.message_id)
-    if copy:
-        bot.save_admin_message_map(bot.ADMIN_ID, copy.message_id, uid)
+    copy = await relay.quiet(tg.copy_message, admin, uid, sent.message_id)
+    if copy and await bot.attach_admin_message(tg, row, admin, copy.message_id):
+        bot.save_admin_message_map(admin, copy.message_id, uid)
     return {"id": row}
 
 
 @api.post("/retract/{mid}")
 async def retract(mid: int):
-    item = first(
-        "SELECT * FROM messages WHERE id=? AND direction='admin' AND retracted_at IS NULL",
-        mid,
-    )
-    require(item)
-    await relay.client().delete_message(item["user_id"], item["user_message_id"])
-    run("UPDATE messages SET retracted_at=? WHERE id=?", bot.now(), mid)
-    return {"ok": True}
+    clean = await bot.retract_reply(relay.client(), mid)
+    require(clean is not None, "消息不可用或已撤回")
+    return {"ok": True, "clean": clean}
 
 
 @api.get("/media/{mid}")

@@ -167,8 +167,13 @@ async function refresh() {
   ) {
     messages.value = items;
     await scroll();
-  } else if (items.length)
-    messages.value.splice(-items.length, items.length, ...items);
+  } else if (items.length) {
+    const start =
+      items.length < 100
+        ? 0
+        : messages.value.findIndex((m) => m.id >= items[0].id);
+    messages.value.splice(Math.max(0, start), messages.value.length, ...items);
+  }
   if (users.value.find((x) => x.user_id === u.user_id)?.unread_count)
     await edit(u, { read: true }, false);
 }
@@ -242,7 +247,10 @@ async function send() {
 }
 async function retract(id: number) {
   if (confirm('撤回这条消息？')) {
-    await api('retract/' + id, {});
+    const result = await api('retract/' + id, {});
+    messages.value = messages.value.filter((m) => m.id !== id);
+    if (reply.value?.id === id) reply.value = null;
+    notify(result.clean ? '已撤回' : '对方消息已撤回，管理员端可能仍有副本');
     await refresh();
   }
 }

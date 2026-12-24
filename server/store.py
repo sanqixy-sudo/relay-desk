@@ -240,6 +240,7 @@ def init(recover_queue=False):
             source = snapshot(name)
             backup(rollback=True)
             restore(source)
+            bot.init_db()  # Restored snapshots may predate administrator receipt IDs.
         except (OSError, ValueError, TypeError, sqlite3.Error, InvalidToken) as exc:
             audit("恢复失败", type(exc).__name__)
     with bot.db() as db:

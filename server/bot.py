@@ -17,7 +17,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
-from telegram.error import BadRequest
+from telegram.error import BadRequest, TelegramError
 from telegram.constants import ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
@@ -140,6 +140,10 @@ def init_db() -> None:
             conn.execute("alter table messages add column delivered_count integer not null default 0")
         if "retracted_at" not in message_cols:
             conn.execute("alter table messages add column retracted_at text")
+        if "admin_chat_id" not in message_cols:
+            conn.execute("alter table messages add column admin_chat_id integer")
+        if "receipt_id" not in message_cols:
+            conn.execute("alter table messages add column receipt_id integer")
         rate_limit_cols = {row["name"] for row in conn.execute("pragma table_info(rate_limits)").fetchall()}
         if "notified" not in rate_limit_cols:
             conn.execute("alter table rate_limits add column notified integer not null default 0")
@@ -739,7 +743,7 @@ def delivery_label(row: sqlite3.Row) -> str:
 def record_preview(user_id: int, limit: int = 3) -> str:
     with db() as conn:
         user = conn.execute("select * from users where user_id=?", (user_id,)).fetchone()
-        rows = conn.execute("select * from messages where user_id=? and delivery_status!='held' order by id desc limit ?", (user_id, limit)).fetchall()
+        rows = conn.execute("select * from messages where user_id=? and delivery_status!='held' and retracted_at is null order by id desc limit ?", (user_id, limit)).fetchall()
     title = html.escape(display_name(user) if user else str(user_id))
     unread = unread_count(user_id)
     lines = [f"<b>{'🔴 未处理 ' + str(unread) + ' 条' if unread else '✅ 已处理'}</b>", "<b>文本会话记录</b>", "────────────", title]
@@ -753,7 +757,7 @@ def record_preview(user_id: int, limit: int = 3) -> str:
 def render_history(user_id: int, offset: int = 0) -> tuple[str, InlineKeyboardMarkup]:
     with db() as conn:
         user = conn.execute("select * from users where user_id=?", (user_id,)).fetchone()
-        rows = conn.execute("select * from messages where user_id=? and delivery_status!='held' order by id desc limit 11 offset ?", (user_id, offset)).fetchall()
+        rows = conn.execute("select * from messages where user_id=? and delivery_status!='held' and retracted_at is null order by id desc limit 11 offset ?", (user_id, offset)).fetchall()
     shown = rows[:10]
     has_more = len(rows) > 10
     title = html.escape(display_name(user) if user else str(user_id))
@@ -1109,17 +1113,97 @@ async def admin_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             sent = await msg.copy(target_user_id)
         saved_id = save_message(target_user_id, "admin", kind, text, file_id_for(msg), admin_message_id=msg.message_id, user_message_id=sent.message_id)
         with db() as conn:
-            conn.execute("update messages set delivery_status='delivered',delivered_count=1 where id=?", (saved_id,))
+            conn.execute("update messages set delivery_status='delivered',delivered_count=1,admin_chat_id=? where id=?", (msg.chat_id, saved_id))
         if desk and desk.cfg.auto_trust and not desk.menu.trusted(target_user_id):
             desk.menu.trust(target_user_id, True)
         mark_read(target_user_id)
         with db() as conn:
             target_user = conn.execute("select * from users where user_id=?", (target_user_id,)).fetchone()
-        target_label = display_name(target_user) if target_user else str(target_user_id)
-        await msg.reply_text(f"已发送给：{target_label}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🗑 撤回这条消息", callback_data=f"retract:{saved_id}")]]))
     except Exception:
         log.exception("failed to deliver administrator message")
         await msg.reply_text("发送失败，请稍后重试。")
+        return
+    label = f"@{target_user['username']}" if target_user and target_user["username"] else str(target_user_id)
+    try:
+        card = await msg.reply_text(
+            f"✓ 已发给 {label}",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("撤回", callback_data=f"retract:{saved_id}")]]),
+        )
+    except TelegramError:
+        log.warning("could not send delivery receipt")
+        return
+    await attach_admin_message(context.bot, saved_id, msg.chat_id, card.message_id, receipt=True)
+
+
+async def remove_admin_copy(tg, chat_id, mid):
+    try:
+        return bool(await tg.delete_message(chat_id, mid))
+    except BadRequest as exc:
+        return "message to delete not found" in str(exc).lower()
+    except TelegramError:
+        return False
+
+
+async def attach_admin_message(tg, saved_id, chat_id, mid, *, receipt=False):
+    # The Web UI can retract the reply while Telegram is still sending the copy.
+    column = "receipt_id" if receipt else "admin_message_id"
+    with db() as conn:
+        linked = conn.execute(
+            f"update messages set {column}=? where id=? and admin_chat_id=? and retracted_at is null",
+            (mid, saved_id, chat_id),
+        ).rowcount
+    if not linked:
+        await remove_admin_copy(tg, chat_id, mid)
+    return bool(linked)
+
+
+_retracting = set()
+
+
+async def retract_reply(tg, saved_id, card=None):
+    """Retract on the visitor side first. Only then remove our own chat copies."""
+    with db() as conn:
+        row = conn.execute(
+            "select * from messages where id=? and direction='admin' and retracted_at is null",
+            (saved_id,),
+        ).fetchone()
+    if not row or not row["user_message_id"] or saved_id in _retracting:
+        return None
+    chat_id, receipt = row["admin_chat_id"], row["receipt_id"]
+    if card is not None:
+        if card.chat_id != ADMIN_ID or chat_id not in (None, card.chat_id):
+            return None
+        if receipt is not None and receipt != card.message_id:
+            return None
+        # Old cards predate stored receipt IDs. Only accept the original button.
+        if not receipt:
+            markup = card.reply_markup
+            if not markup or not any(
+                button.callback_data == f"retract:{saved_id}"
+                for line in markup.inline_keyboard for button in line
+            ):
+                return None
+        chat_id, receipt = card.chat_id, card.message_id
+    _retracting.add(saved_id)
+    try:
+        if not await tg.delete_message(row["user_id"], row["user_message_id"]):
+            raise TelegramError("retraction rejected")
+        with db() as conn:
+            conn.execute("update messages set retracted_at=? where id=?", (now(), saved_id))
+            conn.execute(
+                "delete from admin_message_map where admin_chat_id=? and admin_message_id=? and user_id=?",
+                (chat_id, row["admin_message_id"], row["user_id"]),
+            )
+        # Legacy web replies have no trustworthy administrator-side message ID.
+        if chat_id is None:
+            return False
+        clean = True
+        for mid in (row["admin_message_id"], receipt):
+            if mid and not await remove_admin_copy(tg, chat_id, mid):
+                clean = False
+        return clean
+    finally:
+        _retracting.discard(saved_id)
 
 
 async def notify_admin_verification_lock(context: ContextTypes.DEFAULT_TYPE, user_id: int, lock: datetime) -> None:
@@ -1242,6 +1326,20 @@ async def _callbacks_unchecked(update: Update, context: ContextTypes.DEFAULT_TYP
         return
     if not is_admin(query.from_user.id):
         return
+    if data.startswith("retract:"):
+        if not query.message:
+            return
+        saved_id = int(data.split(":", 1)[1])
+        try:
+            clean = await retract_reply(context.bot, saved_id, query.message)
+        except TelegramError:
+            await query.answer("撤回失败，请稍后重试", show_alert=True)
+            return
+        if clean is None:
+            await query.answer("消息不可用或已撤回")
+        else:
+            await query.answer("已撤回" if clean else "对方消息已撤回，本地未完全清理")
+        return
     await query.answer()
     if desk and data.startswith("broadcast:"):
         _, action, job = data.split(":")
@@ -1320,26 +1418,10 @@ async def _callbacks_unchecked(update: Update, context: ContextTypes.DEFAULT_TYP
     elif data.startswith("history_open:"):
         _, user_id, offset = data.split(":")
         await send_history(query.message, int(user_id), int(offset))
-    elif data.startswith("retract:"):
-        saved_id = int(data.split(":", 1)[1])
-        with db() as conn:
-            row = conn.execute("select * from messages where id=? and direction='admin'", (saved_id,)).fetchone()
-        if not row or not row["user_message_id"] or row["retracted_at"]:
-            await query.answer("记录不存在或已撤回", show_alert=True)
-        else:
-            try:
-                await context.bot.delete_message(row["user_id"], row["user_message_id"])
-                with db() as conn:
-                    conn.execute("update messages set retracted_at=? where id=?", (now(), saved_id))
-                await query.answer("已从对方聊天中撤回")
-                await query.message.edit_text("✅ 消息已撤回")
-            except Exception:
-                log.exception("failed to retract administrator message")
-                await query.answer("撤回失败，请稍后重试。", show_alert=True)
     elif data.startswith("media:"):
         message_id = int(data.split(":", 1)[1])
         with db() as conn:
-            row = conn.execute("select * from messages where id=? and delivery_status!='held'", (message_id,)).fetchone()
+            row = conn.execute("select * from messages where id=? and delivery_status!='held' and retracted_at is null", (message_id,)).fetchone()
         if not row or not row["file_id"]:
             await query.answer("媒体不存在或已失效", show_alert=True)
         else:

@@ -10,7 +10,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 from urllib.parse import urlencode
 
 import httpx
@@ -345,6 +345,7 @@ class DeskTests(Isolated, unittest.TestCase):
 
     def test_contact_and_reply_routing(self):
         self.install()
+        bot.ADMIN_ID = 99
         bot.upsert_user(make_message().from_user)
         self.post("users/42", tag="购物", trusted=True)
         self.assertEqual(
@@ -359,7 +360,13 @@ class DeskTests(Isolated, unittest.TestCase):
             self.assertEqual(bot.resolve_admin_reply(bot.ADMIN_ID, 45), 42)
             mid = reply.json()["id"]
             self.assertEqual(self.post(f"retract/{mid}").status_code, 200)
-            tg.delete_message.assert_awaited_once_with(42, 44)
+            self.assertEqual(
+                tg.delete_message.await_args_list, [call(42, 44), call(99, 45)]
+            )
+            self.assertIsNone(bot.resolve_admin_reply(99, 45))
+            self.assertEqual(self.client.get("/api/v1/messages/42").json(), [])
+            self.assertNotIn("你好", bot.record_preview(42))
+            self.assertNotIn("你好", bot.render_history(42)[0])
 
     def test_cf_probe_draft_and_saved_secret(self):
         draft = {
@@ -612,6 +619,82 @@ class DeskTests(Isolated, unittest.TestCase):
 
 
 class RelayTests(Isolated, unittest.IsolatedAsyncioTestCase):
+    async def test_telegram_retraction_is_scoped_to_this_reply(self):
+        bot.ADMIN_ID = 99
+        bot.upsert_user(
+            SimpleNamespace(id=42, username="tester", first_name="顾客", last_name="")
+        )
+        bot.save_admin_message_map(99, 10, 42)
+        data = make_message("12", 11).to_dict()
+        data["chat"]["id"] = 99
+        data["from"]["id"] = 99
+        data["reply_to_message"] = make_message(mid=10).to_dict()
+        msg = Message.de_json(data, None)
+        tg = AsyncMock()
+        tg.send_message.return_value = make_message(mid=88)
+        ctx = SimpleNamespace(bot=tg)
+        with patch.object(Message, "reply_text", new_callable=AsyncMock) as reply:
+            reply.return_value = SimpleNamespace(message_id=12)
+            await bot.admin_message(
+                SimpleNamespace(effective_message=msg, effective_user=msg.from_user),
+                ctx,
+            )
+        self.assertEqual(reply.await_args.args[0], "✓ 已发给 @tester")
+        button = reply.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+        self.assertEqual(button.text, "撤回")
+        card = SimpleNamespace(chat_id=99, message_id=12)
+        query = SimpleNamespace(
+            data=button.callback_data,
+            from_user=msg.from_user,
+            message=card,
+            answer=AsyncMock(),
+        )
+        update = SimpleNamespace(callback_query=query)
+        tg.delete_message.side_effect = BadRequest("too old")
+        await bot.callbacks(update, ctx)
+        tg.delete_message.assert_awaited_once_with(42, 88)
+        self.assertIsNone(
+            store.first("SELECT retracted_at FROM messages")["retracted_at"]
+        )
+        query.answer.assert_awaited_once_with("撤回失败，请稍后重试", show_alert=True)
+        tg.delete_message.reset_mock(side_effect=True)
+        query.answer.reset_mock()
+        await bot.callbacks(update, ctx)
+        self.assertEqual(
+            tg.delete_message.await_args_list,
+            [call(42, 88), call(99, 11), call(99, 12)],
+        )
+        query.answer.assert_awaited_once_with("已撤回")
+        self.assertEqual(bot.resolve_admin_reply(99, 10), 42)
+        await bot.callbacks(update, ctx)
+        self.assertEqual(tg.delete_message.await_count, 3)
+
+    async def test_web_retract_telegram_reply_partial_cleanup(self):
+        bot.ADMIN_ID = 99
+        saved = bot.save_message(
+            42, "admin", "photo", admin_message_id=11, user_message_id=88
+        )
+        store.run(
+            "UPDATE messages SET admin_chat_id=99,receipt_id=12 WHERE id=?", saved
+        )
+        tg = AsyncMock()
+        tg.delete_message.side_effect = [True, BadRequest("denied"), True]
+        self.assertIsNone(
+            await bot.retract_reply(
+                tg, saved, SimpleNamespace(chat_id=99, message_id=13)
+            )
+        )
+        tg.delete_message.assert_not_awaited()
+        with patch.object(relay, "client", return_value=tg):
+            self.assertEqual(await main.retract(saved), {"ok": True, "clean": False})
+        self.assertEqual(
+            tg.delete_message.await_args_list,
+            [call(42, 88), call(99, 11), call(99, 12)],
+        )
+        self.assertTrue(
+            store.first("SELECT retracted_at FROM messages")["retracted_at"]
+        )
+
     async def test_first_message_and_expiry(self):
         msg = make_message()
         with patch.object(bot, "send_challenge", new_callable=AsyncMock):

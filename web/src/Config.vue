@@ -594,7 +594,7 @@ function cleanup() {
             {{ settings.upload.ok ? '成功' : '失败，请检查凭据与路径' }}
           </p>
         </div>
-        <p>Relay Desk · v2.2.3 · SQLite WAL</p>
+        <p>Relay Desk · v2.2.4 · SQLite WAL</p>
         <label
           ><Switch v-model="c.backup" /> 每日备份，手动及自动合计保留 7
           份</label

@@ -206,11 +206,13 @@ def header(msg, label):
     uid = msg.chat_id
     data = first("SELECT note,tag FROM contacts WHERE user_id=?", uid) or {}
     meta = " · ".join(filter(None, [data.get("note"), data.get("tag")]))
-    title = html.escape(bot.display_name(msg.from_user).rsplit(" / ", 1)[0][:140])
+    user = msg.from_user
+    title = html.escape(user.full_name[:120])
+    handle = f" · @{html.escape(user.username)}" if user.username else ""
     tag = f"\n🏷 {html.escape(meta[:120])}" if meta else ""
     content = html.escape(bot.message_text(msg)[:3200] or bot.message_kind(msg))
     return (
-        f"<b>💬 新消息</b> · {bot.now()[11:16]}\n👤 {title}\n🆔 <code>{uid}</code>{tag}\n"
+        f"<b>{title}</b>{handle} · <code>{uid}</code>{tag}\n"
         f"🛡 {verification(uid)} · {html.escape(label)}\n\n{content}"
     )
 

@@ -6,7 +6,7 @@ umask 077
 fail() { printf '安装停止，%s\n' "$*" >&2; exit 1; }
 
 install_relay_desk() {
-  local version=v2.2.3 repo=sanqixy-sudo/relay-desk
+  local version=v2.2.4 repo=sanqixy-sudo/relay-desk
   local target=/opt/relay-desk project=relay-desk port=13333
   local command volume source image code mapping arch file assets digest
   [[ $EUID -eq 0 && $(uname -s) == Linux ]] || fail '请使用 Linux root 用户运行。'
@@ -32,8 +32,8 @@ install_relay_desk() {
     previous=$(docker compose config --images)
     case "$previous" in
       relay-desk:"$version"|relay-desk:source-"$version") echo "已经是 $version"; return ;;
-      relay-desk:2.2.0|relay-desk:v2.2.[012]|relay-desk:source-v2.2.[012]) ;;
-      *) fail '仅支持升级一键安装的 v2.2.0 至 v2.2.2。' ;;
+      relay-desk:2.2.0|relay-desk:v2.2.[0123]|relay-desk:source-v2.2.[0123]) ;;
+      *) fail '仅支持升级一键安装的 v2.2.0 至 v2.2.3。' ;;
     esac
     grep -Fxq "RELAY_IMAGE=$previous" .env || fail '镜像配置与 .env 不一致。'
     for volume in relay_data relay_secrets; do

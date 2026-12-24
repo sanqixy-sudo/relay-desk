@@ -1,0 +1,20 @@
+services:
+  relay:
+    image: ${RELAY_IMAGE:-ghcr.io/sanqixy-sudo/relay-desk:latest}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "127.0.0.1:${RELAY_PORT:-13333}:8090"
+    volumes:
+      - relay_data:/app/data
+      - relay_secrets:/app/secrets
+    environment:
+      TZ: Asia/Shanghai
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  relay_data:
+  relay_secrets:

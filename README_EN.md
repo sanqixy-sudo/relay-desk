@@ -1,0 +1,23 @@
+# Relay Desk
+
+[简体中文](README.md) · [Deployment guide in Chinese](docs/DOCKER.md) · [Release notes](CHANGELOG.md)
+
+A self-hosted Telegram support inbox for one bot and one administrator. Reply from Telegram or the browser, review quarantined messages, and use local challenges or Cloudflare Turnstile. Visitors only need a web page for Turnstile.
+
+![Support inbox with sample messages](docs/images/inbox.png)
+
+## Install
+
+Use a Linux host with Docker Engine, Compose v2, Bash, curl and tar. Review [the installer](install.sh) and run as root.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.0/install.sh | bash
+```
+
+The installer builds the tagged source locally, checks the service on `127.0.0.1:13333` and prints a 15-minute setup code. The Compose project lives in `/opt/relay-desk`. Reverse proxy a dedicated HTTPS domain with WebSocket support to the loopback address. For a bridge-network proxy, use a shared private Docker network and upstream `http://relay:8090`.
+
+Create the owner account, enter the bot token, send `/myid` to the bot, and confirm the numeric ID in the web UI and Telegram. Save the public HTTPS URL and enable `/web` for the administrator. Keep the data and master key volumes backed up separately.
+
+AI moderation is off by default. When enabled, text, photos and context can be sent to the selected primary or fallback provider. Inform users before enabling this feature. High-confidence spam can trigger a best-effort recall of recent messages from the same visitor. Review the entire group before releasing a false positive.
+
+Built with FastAPI, SQLite, Vue 3 and shadcn-vue. Derived from [17sho/telegram-support-relay-bot](https://github.com/17sho/telegram-support-relay-bot). [MIT](LICENSE) · [Credits](NOTICE.md).

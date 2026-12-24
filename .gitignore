@@ -30,3 +30,6 @@ secrets/
 *.db-*
 
 /master.key
+
+# Also ignore a symlinked development environment
+.venv

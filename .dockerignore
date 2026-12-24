@@ -1,0 +1,10 @@
+**
+!web/package*.json
+!web/src/
+!web/src/**
+!web/tsconfig.json
+!web/vite.config.ts
+!web/index.html
+!server/*.py
+!server/requirements.lock
+server/test*.py

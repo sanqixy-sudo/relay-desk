@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue';
-import { Copy, X, ExternalLink } from 'lucide-vue-next';
+import { X } from 'lucide-vue-next';
 import { api, notify, toast } from './api';
 import Button from './components/ui/button/Button.vue';
+import TelegramIdentity from './TelegramIdentity.vue';
 import Avatar from './Avatar.vue';
 const props = defineProps<{ uid: number }>();
 const emit = defineEmits(['close', 'changed', 'chat']);
@@ -51,10 +52,6 @@ async function update(change?: any) {
     busy.value = false;
   }
 }
-async function copy() {
-  await navigator.clipboard.writeText(String(props.uid));
-  notify('已复制 Telegram ID');
-}
 </script>
 <template>
   <dialog
@@ -75,26 +72,14 @@ async function copy() {
       <template v-if="person">
         <div class="flex gap-3 items-center mt-4">
           <Avatar :user="person" />
-          <div class="min-w-0 grow">
-            <strong class="truncate block"
-              >{{ person.first_name }} {{ person.last_name }}</strong
-            >
-            <a
-              class="flex gap-1 items-center text-[var(--foreground)]"
-              target="_blank"
-              rel="noopener noreferrer"
-              :href="
-                person.username
-                  ? 'https://t.me/' + person.username
-                  : 'tg://user?id=' + uid
-              "
-              >{{ person.username ? '@' + person.username : 'Telegram 主页' }}
-              <ExternalLink
-            /></a>
-          </div>
-          <button class="flex gap-1 items-center" @click="copy">
-            {{ uid }} <Copy />
-          </button>
+          <TelegramIdentity
+            :user="person"
+            :name="
+              [person.first_name, person.last_name].filter(Boolean).join(' ') ||
+              person.note ||
+              'Telegram 用户'
+            "
+          />
         </div>
         <div class="actions">
           <Button @click="emit('chat', person)">打开会话</Button

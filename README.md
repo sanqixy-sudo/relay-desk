@@ -27,7 +27,7 @@
 curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.0/install.sh | bash
 ```
 
-[查看脚本](install.sh) · 脚本下载指定版本的源码，在本机构建镜像并启动服务。部署目录为 `/opt/relay-desk`，仅监听 `127.0.0.1:13333`。已有同名项目、目录或数据卷时停止，不覆盖旧数据。
+[查看脚本](install.sh) · 脚本下载指定版本的源码，优先下载并校验 AMD64 或 ARM64 发布镜像，暂时取不到清单时从源码构建。部署目录为 `/opt/relay-desk`，仅监听 `127.0.0.1:13333`。已有同名项目、目录或数据卷时停止，不覆盖旧数据。
 
 1. **设置反代**。将独立 HTTPS 域名代理至 `http://127.0.0.1:13333`，开启 WebSocket，关闭缓存。若 1Panel 的 OpenResty 使用桥接网络，请查看[容器反代配置](docs/DOCKER.md#https-与反代)。
 2. **创建账号**。打开域名，用终端显示的一次性安装码创建管理员账号。安装码有效 15 分钟，切勿公开。
@@ -44,7 +44,7 @@ cd /opt/relay-desk && docker compose exec relay python store.py setup-code
 
 | 场景 | 操作 |
 | --- | --- |
-| 处理私信 | 搜索联系人、筛选未读、置顶会话、发送附件和快捷回复。👌 表示已转交管理员。 |
+| 处理私信 | 点击 TG ID 复制数字，点击 @用户名 直达 Telegram。支持置顶、附件和快捷回复。👌 表示已转交管理员。 |
 | 验证新访客 | 选本地题库或 Turnstile。在网页填入域名、Site Key 和 Secret Key，点击「测试 CF 验证」。 |
 | 识别图文广告 | 选择无、轻、中或高。主备 OpenAI 兼容接口各自填写地址、密钥和模型 ID，自动处理照片及说明。 |
 | 处理分条引流 | 合并同一访客短时间内的消息。若后续广告达到阈值，尝试撤回已转给管理员的前文。 |

@@ -4,7 +4,7 @@
 
 ## 一键安装
 
-[按快速安装步骤操作](../README.md#快速安装)。一键脚本在本机构建指定版本，无需登录 GitHub Packages。若已下载完整源码，也可在仓库根目录用 root 执行 `bash install.sh --local`。脚本创建独立的 Compose 目录，源码更新时请先备份，再从目标版本源码构建新的镜像标签，修改部署目录 .env 的 RELAY_IMAGE 后执行 `docker compose up -d --pull never --wait`。
+[按快速安装步骤操作](../README.md#快速安装)。一键脚本优先使用 GitHub Release 中按架构发布的镜像，获取不到清单时在本机构建指定版本，无需登录 GitHub Packages。若已下载完整源码，也可在仓库根目录用 root 执行 `bash install.sh --local`。脚本创建独立的 Compose 目录，源码更新时请先备份，再从目标版本源码构建新的镜像标签，修改部署目录 .env 的 RELAY_IMAGE 后执行 `docker compose up -d --pull never --wait`。
 
 ## 在自己的 GitHub 仓库构建镜像
 

@@ -14,7 +14,7 @@ Use a Linux host with Docker Engine, Compose v2, Bash, curl and tar. Review [the
 curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.0/install.sh | bash
 ```
 
-The installer builds the tagged source locally, checks the service on `127.0.0.1:13333` and prints a 15-minute setup code. The Compose project lives in `/opt/relay-desk`. Reverse proxy a dedicated HTTPS domain with WebSocket support to the loopback address. For a bridge-network proxy, use a shared private Docker network and upstream `http://relay:8090`.
+The installer verifies the published image against SHA256SUMS (or builds the tagged source locally when the manifest is unavailable), checks the service on `127.0.0.1:13333` and prints a 15-minute setup code. The Compose project lives in `/opt/relay-desk`. Reverse proxy a dedicated HTTPS domain with WebSocket support to the loopback address. For a bridge-network proxy, use a shared private Docker network and upstream `http://relay:8090`.
 
 Create the owner account, enter the bot token, send `/myid` to the bot, and confirm the numeric ID in the web UI and Telegram. Save the public HTTPS URL and enable `/web` for the administrator. Keep the data and master key volumes backed up separately.
 

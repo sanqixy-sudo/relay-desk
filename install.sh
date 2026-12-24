@@ -8,9 +8,9 @@ fail() { printf '安装停止，%s\n' "$*" >&2; exit 1; }
 install_relay_desk() {
   local version=v2.2.0 repo=sanqixy-sudo/relay-desk
   local target=/opt/relay-desk project=relay-desk port=13333
-  local command volume source image code mapping
+  local command volume source image code mapping arch file assets digest
   [[ $EUID -eq 0 && $(uname -s) == Linux ]] || fail '请使用 Linux root 用户运行。'
-  for command in docker curl tar; do
+  for command in docker curl tar sha256sum; do
     command -v "$command" >/dev/null || fail "缺少 $command。"
   done
   unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES RELAY_IMAGE RELAY_PORT
@@ -41,9 +41,24 @@ install_relay_desk() {
   fi
   [[ -f "$source/docker-compose.yml" && -f "$source/Dockerfile" && -f "$source/server/operations.py" ]] || fail '源码不完整。'
   grep -Fxq "VERSION = \"${version#v}\"" "$source/server/operations.py" || fail '版本不匹配。'
-  image="relay-desk:source-$version"
-  echo '正在构建前端和服务端，首次安装需要几分钟。'
-  DOCKER_BUILDKIT=1 docker build -t "$image" "$source" </dev/null
+  arch=$(docker version --format '{{.Server.Arch}}')
+  file="relay-desk-$version-linux-$arch.tar.gz"
+  assets="https://github.com/$repo/releases/download/$version"
+  if [[ ${1:-} != --local && "$arch" =~ ^(amd64|arm64)$ ]] &&
+     curl -qfsL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 45 "$assets/SHA256SUMS" -o "$work/SHA256SUMS"; then
+    digest=$(awk -v file="$file" '$2==file {print $1}' "$work/SHA256SUMS")
+    [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || fail '发布包清单异常。'
+    echo "正在下载已测试的 $arch 镜像 …"
+    curl -qfL --proto '=https' --proto-redir '=https' --connect-timeout 15 --retry 3 "$assets/$file" -o "$work/$file"
+    printf '%s  %s\n' "$digest" "$file" | (cd "$work" && sha256sum -c -)
+    docker load -i "$work/$file"
+    image="relay-desk:$version"
+    docker image inspect "$image" >/dev/null
+  else
+    image="relay-desk:source-$version"
+    echo '使用本地源码构建，首次安装需要几分钟。'
+    DOCKER_BUILDKIT=1 docker build -t "$image" "$source" </dev/null
+  fi
   mkdir -m 700 "$target"
   cd "$target"
   install -m 600 "$source/docker-compose.yml" docker-compose.yml

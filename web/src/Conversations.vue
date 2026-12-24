@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TelegramIdentity from './TelegramIdentity.vue';
 import Avatar from './Avatar.vue';
 import Contact from './Contact.vue';
 import { ref, watch, nextTick, onMounted } from 'vue';
@@ -152,6 +153,8 @@ async function refresh() {
   users.value = nextUsers;
   const u = selected.value;
   if (!u || props.page !== 1) return;
+  const updated = nextUsers.find((item: any) => item.user_id === u.user_id);
+  if (updated) Object.assign(u, updated);
   const items = await api(
     keyword.value.trim()
       ? 'search/' + u.user_id + '?q=' + encodeURIComponent(keyword.value.trim())
@@ -501,19 +504,21 @@ function media(m: any) {
               ><ArrowLeft
             /></Button>
             <button
-              class="flex items-center text-left gap-3 min-w-0 grow"
+              class="shrink-0"
+              aria-label="打开联系人详情"
               @click="detail = selected.user_id"
             >
               <Avatar :user="selected" />
-              <div class="min-w-0">
-                <strong class="block truncate">{{
-                  name(selected)
-                }}</strong><small
-                  >{{ selected.user_id }}
-                  {{ selected.blocked ? '· 已屏蔽' : '' }}</small
-                >
-              </div>
             </button>
+            <TelegramIdentity :user="selected" :name="name(selected)">
+              <button
+                class="min-w-0 truncate font-semibold"
+                :title="name(selected)"
+                @click="detail = selected.user_id"
+              >
+                {{ name(selected) }}
+              </button>
+            </TelegramIdentity>
             <Button
               variant="ghost"
               aria-label="搜索消息"

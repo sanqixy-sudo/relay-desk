@@ -366,10 +366,6 @@ label:has(> [data-slot='switch']) {
 label > [data-slot='switch'] {
   order: 2;
 }
-.pw {
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
 .actions {
   display: flex;
   gap: 8px;

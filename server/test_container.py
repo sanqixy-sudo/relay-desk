@@ -43,7 +43,7 @@ def smoke(restored):
         )
         assert api(
             "setup",
-            {"code": code.strip(), "name": "CI", "password": secrets.token_urlsafe()},
+            {"code": code.strip(), "name": "CI", "password": secrets.token_hex(3)},
         )["ok"]
         assert api("overview")["contacts"] == 0
         assert api("settings")["state"] == "未配置"

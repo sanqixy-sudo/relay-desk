@@ -90,6 +90,31 @@ class DeskTests(Isolated, unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("Secure", response.headers["set-cookie"])
 
+    def test_password_length_setup_change_and_login(self):
+        for invalid in ("a" * 5, "a" * 257, None):
+            self.assertEqual(
+                self.post(
+                    "setup", code=self.code, name="owner", password=invalid
+                ).status_code,
+                400,
+            )
+        self.owner["password"] = secrets.token_hex(3)
+        self.install()
+        self.post("logout")
+        self.assertEqual(self.post("login", **self.owner).status_code, 200)
+        for invalid in ("a" * 5, "a" * 257, None):
+            self.assertEqual(
+                self.post("account/password", new=invalid).status_code,
+                400,
+            )
+        new = "六位密码测试"
+        self.assertEqual(self.post("account/password", new=new).status_code, 200)
+        self.post("logout")
+        self.assertEqual(
+            self.post("login", name="owner", password=new).status_code, 200
+        )
+        self.assertTrue(store.valid_password_length("a" * 256))
+
     def test_bootstrap_and_origin(self):
         self.assertFalse(self.client.get("/api/v1/status").json()["initialized"])
         for path in (
@@ -126,29 +151,75 @@ class DeskTests(Isolated, unittest.TestCase):
         with self.client.websocket_connect("wss://testserver/api/v1/live") as ws:
             self.assertTrue(ws.receive_json()["changed"])
 
+    def test_push_myid_before_binding(self):
+        self.install()
+        self.assertEqual(self.post("bot/commands").status_code, 400)
+        self.assertEqual(self.post("bot/bind", uid="@name").status_code, 400)
+        store.cfg.auto_commands = False
+        tg = AsyncMock()
+        tg.get_my_commands.return_value = [
+            SimpleNamespace(command="myid", description=menu.PUBLIC["myid"])
+        ]
+        with patch.object(relay, "app", SimpleNamespace(running=True, bot=tg)):
+            result = self.post("bot/commands")
+        self.assertTrue(result.json()["commands"]["sync"]["ok"])
+        tg.set_my_commands.assert_awaited_once_with(
+            [("myid", menu.PUBLIC["myid"])], scope=menu.BotCommandScopeAllPrivateChats()
+        )
+        tg.set_chat_menu_button.assert_awaited_once_with(
+            menu_button=menu.MenuButtonCommands()
+        )
+        self.assertFalse(store.get("admin"))
+
+    def test_settings_require_session_and_same_origin(self):
+        self.install()
+        protected = (
+            "settings",
+            "bot/bind",
+            "bot/token",
+            "bot/commands",
+            "bot/restart",
+            "account/password",
+            "account/begin",
+            "account/remove",
+            "passkey/add",
+            "backup",
+            "cleanup",
+            "restore",
+            "operations/confirm",
+            "operations/cancel",
+            "operations/rollback",
+            "operations/export",
+        )
+        for path in protected:
+            r = self.client.post(
+                "/api/v1/" + path, json={}, headers={"origin": "https://other.invalid"}
+            )
+            self.assertEqual(r.status_code, 403)
+        self.post("logout")
+        for path in protected:
+            self.assertEqual(self.post(path).status_code, 401)
+
     def test_settings_and_backup(self):
         self.install()
         key = secrets.token_urlsafe()
         self.assertEqual(
-            self.post("settings", password="", config={"captcha": "off"}).status_code,
-            403,
+            self.post("settings", config={"captcha": "off"}).status_code, 200
         )
         self.assertEqual(
-            self.post(
-                "settings", password=self.pw, config={"captcha": "turnstile"}
-            ).status_code,
+            self.post("settings", config={"captcha": "turnstile"}).status_code,
             400,
         )
         r = self.post(
             "settings",
-            password=self.pw,
             config={"captcha": "off", "api_key": key, "prompt": "新规则"},
         )
         self.assertEqual(r.status_code, 200, r.text)
         self.assertNotIn(key, r.text)
         self.assertEqual(r.json()["revisions"][0]["prompt"], store.PROMPT)
-        content = self.post("backup", password=self.pw).content
+        content = self.post("backup").content
         self.assertTrue(content.startswith(b"SQLite format 3"))
+        self.assertTrue(self.post("cleanup", days="30").is_success)
         self.assertNotIn(key.encode(), content)
         store.init()
         self.assertEqual(store.cfg.api_key, key)
@@ -159,10 +230,8 @@ class DeskTests(Isolated, unittest.TestCase):
         store.put("config", {"welcome": "快照版本"})
         name = store.backup().name
         store.put("config", {"welcome": "修改后"})
-        self.assertEqual(
-            self.post("restore", name="../db", password=self.pw).status_code, 400
-        )
-        self.assertTrue(self.post("restore", name=name, password=self.pw).is_success)
+        self.assertEqual(self.post("restore", name="../db").status_code, 400)
+        self.assertTrue(self.post("restore", name=name).is_success)
         store.init(recover_queue=True)
         self.assertEqual(store.cfg.welcome, "快照版本")
         self.assertIsNone(store.get("restore"))
@@ -172,9 +241,9 @@ class DeskTests(Isolated, unittest.TestCase):
 
     def test_totp_and_recovery(self):
         self.install()
-        secret = self.post("account/begin", password=self.pw).json()["secret"]
+        secret = self.post("account/begin").json()["secret"]
         token = pyotp.TOTP(secret).now()
-        codes = self.post("account/enable", password=self.pw, otp=token).json()["codes"]
+        codes = self.post("account/enable", otp=token).json()["codes"]
         self.post("logout")
         self.assertEqual(self.post("login", **self.owner).status_code, 403)
         self.assertEqual(
@@ -189,16 +258,13 @@ class DeskTests(Isolated, unittest.TestCase):
 
     def test_passkey_origin_and_challenge(self):
         self.install()
-        self.assertEqual(self.post("passkey/add", password=self.pw).status_code, 400)
-        self.post(
-            "settings", config={"public_url": "https://testserver"}, password=self.pw
-        )
-        r = self.post("passkey/add", password=self.pw).json()
+        self.assertEqual(self.post("passkey/add").status_code, 400)
+        self.post("settings", config={"public_url": "https://testserver"})
+        r = self.post("passkey/add").json()
         self.assertEqual(r["options"]["rp"]["id"], "testserver")
         self.assertEqual(
             self.post(
                 "passkey/add",
-                password=self.pw,
                 ticket="expired",
                 credential={"id": "x"},
             ).status_code,
@@ -213,7 +279,7 @@ class DeskTests(Isolated, unittest.TestCase):
             patch.object(relay, "client", return_value=fake),
             patch.object(relay, "restart", new_callable=AsyncMock),
         ):
-            ticket = self.post("bot/bind", uid=42, password=self.pw).json()["ticket"]
+            ticket = self.post("bot/bind", uid=42).json()["ticket"]
             q = SimpleNamespace(
                 data="desk:" + ticket,
                 from_user=SimpleNamespace(id=43),
@@ -222,13 +288,13 @@ class DeskTests(Isolated, unittest.TestCase):
             )
             asyncio.run(relay.confirm(q))
             self.assertEqual(
-                self.post("bot/finish", ticket=ticket, password=self.pw).status_code,
+                self.post("bot/finish", ticket=ticket).status_code,
                 400,
             )
             q.from_user.id = 42
             asyncio.run(relay.confirm(q))
             self.assertEqual(
-                self.post("bot/finish", ticket=ticket, password=self.pw).status_code,
+                self.post("bot/finish", ticket=ticket).status_code,
                 200,
             )
             self.assertEqual(store.get("admin"), 42)
@@ -301,9 +367,7 @@ class DeskTests(Isolated, unittest.TestCase):
         )
         self.assertEqual(store.first("SELECT status FROM inbox")["status"], "waiting")
         self.assertFalse(bot.is_verified(42))
-        saved = self.post(
-            "settings", password=self.pw, config={**draft, "captcha": "turnstile"}
-        )
+        saved = self.post("settings", config={**draft, "captcha": "turnstile"})
         self.assertTrue(saved.is_success, saved.text)
         self.assertNotIn("sensitive", saved.text)
         self.assertEqual(
@@ -325,9 +389,7 @@ class DeskTests(Isolated, unittest.TestCase):
                 self.post("cf-test", **draft, nonce=nonce, token="again").is_success
             )
             check.assert_awaited_once_with("sensitive", "again")
-        self.assertTrue(
-            self.post("settings", password=self.pw, config=draft).is_success
-        )
+        self.assertTrue(self.post("settings", config=draft).is_success)
         self.assertEqual(store.cfg.cf_secret, "sensitive")
 
     def test_cf_errors(self):
@@ -448,13 +510,10 @@ class DeskTests(Isolated, unittest.TestCase):
             "fallback_key": "SECRET-B",
             "api_key": "SECRET-A",
         }
-        self.assertEqual(
-            self.post("settings", password=self.pw, config=draft).status_code, 400
-        )
+        self.assertEqual(self.post("settings", config=draft).status_code, 400)
         with patch.object(moderation, "endpoint", new_callable=AsyncMock):
             result = self.post(
                 "settings",
-                password=self.pw,
                 config={**draft, "fallback_model": "vision-secondary"},
             )
         self.assertTrue(result.is_success, result.text)
@@ -473,17 +532,12 @@ class DeskTests(Isolated, unittest.TestCase):
             self.client.get("/api/v1/users?tag=朋友").json()[0]["user_id"], 42
         )
         self.assertEqual(len(self.client.get("/api/v1/search/42?q=hello").json()), 1)
-        self.assertEqual(self.post("operations/export").status_code, 403)
         self.assertEqual(
-            json.loads(self.post("operations/export", password=self.pw).content)[
-                "text"
-            ],
+            json.loads(self.post("operations/export").content)["text"],
             "hello",
         )
         self.assertEqual(
-            self.post(
-                "operations/rollback", target="arbitrary", password=self.pw
-            ).status_code,
+            self.post("operations/rollback", target="arbitrary").status_code,
             400,
         )
 
@@ -499,12 +553,9 @@ class DeskTests(Isolated, unittest.TestCase):
         job = self.post("operations/draft", body="test").json()
         self.assertEqual(job["count"], 1)
         self.assertFalse(operations.jobs())
-        self.assertEqual(self.post("operations/confirm", id=job["id"]).status_code, 403)
-        self.assertTrue(
-            self.post("operations/confirm", id=job["id"], password=self.pw).is_success
-        )
+        self.assertTrue(self.post("operations/confirm", id=job["id"]).is_success)
         self.assertFalse(operations.act(job["id"], "confirm"))
-        self.assertTrue(operations.act(job["id"], "cancel"))
+        self.assertTrue(self.post("operations/cancel", id=job["id"]).is_success)
         self.assertEqual(operations.jobs()[0]["state"], "cancelled")
 
     def test_offline_diagnostics(self):
@@ -1152,7 +1203,9 @@ class RelayTests(Isolated, unittest.IsolatedAsyncioTestCase):
             ),
             None,
         )
-        msg.reply_text.assert_awaited_once_with("你的 Telegram ID：42")
+        msg.reply_text.assert_awaited_once_with(
+            "你的 Telegram ID：<code>42</code>", parse_mode="HTML"
+        )
 
     async def test_real_dispatch_with_local_bot_api(self):
         from telegram import Update
@@ -1206,7 +1259,23 @@ class RelayTests(Isolated, unittest.IsolatedAsyncioTestCase):
             try:
                 await relay.restart()
                 self.assertEqual(relay.state, "待绑定")
+                self.assertTrue(store.get("commands")["ok"])
+                self.assertEqual(store.get("synced_admin"), 0)
                 plain = make_message().to_dict()
+                await dispatch(
+                    {
+                        "message": {
+                            **plain,
+                            "text": "/start myid",
+                            "entities": [
+                                {"offset": 0, "length": 6, "type": "bot_command"}
+                            ],
+                        }
+                    }
+                )
+                self.assertIn("<code>42</code>", calls[-1][1]["text"])
+                self.assertFalse(store.get("admin"))
+                calls.clear()
                 await dispatch({"message": plain})
                 self.assertFalse(store.first("SELECT 1 FROM users"))
                 await dispatch(
@@ -1224,6 +1293,7 @@ class RelayTests(Isolated, unittest.IsolatedAsyncioTestCase):
                 store.put("admin", 456)
                 await relay.restart()
                 self.assertEqual(relay.state, "运行中")
+                self.assertEqual(store.get("synced_admin"), 456)
                 self.assertTrue(store.get("commands")["ok"])
                 await dispatch({"message": plain})
                 self.assertEqual(

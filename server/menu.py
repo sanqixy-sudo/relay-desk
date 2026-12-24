@@ -94,12 +94,12 @@ async def sync(tg, *, cleanup_only=False):
                 put("old_admins", previous)
             if cleanup_only:
                 return
-            if not bot.ADMIN_ID:
-                raise ValueError("unbound")
-            for scope, commands, stage in (
-                (BotCommandScopeAllPrivateChats(), PUBLIC, "访客命令"),
-                (BotCommandScopeChat(bot.ADMIN_ID), ADMIN, "管理员命令"),
-            ):
+            admin = bot.ADMIN_ID
+            public = PUBLIC if admin else {"myid": PUBLIC["myid"]}
+            scopes = [(BotCommandScopeAllPrivateChats(), public, "访客命令")]
+            if admin:
+                scopes.append((BotCommandScopeChat(admin), ADMIN, "管理员命令"))
+            for scope, commands, stage in scopes:
                 await tg.set_my_commands(list(commands.items()), scope=scope)
                 result = await tg.get_my_commands(scope=scope)
                 if [(c.command, c.description) for c in result] != list(
@@ -108,20 +108,26 @@ async def sync(tg, *, cleanup_only=False):
                     raise ValueError("命令回读不一致")
             stage = "菜单按钮"
             await tg.set_chat_menu_button(menu_button=MenuButtonCommands())
-            admin_menu = (
-                MenuButtonWebApp("管理台", WebAppInfo(url()))
-                if available() and cfg.menu == "web"
-                else MenuButtonCommands()
-            )
-            await tg.set_chat_menu_button(chat_id=bot.ADMIN_ID, menu_button=admin_menu)
-            put("synced_admin", bot.ADMIN_ID)
+            if admin:
+                admin_menu = (
+                    MenuButtonWebApp("管理台", WebAppInfo(url()))
+                    if available() and cfg.menu == "web"
+                    else MenuButtonCommands()
+                )
+                await tg.set_chat_menu_button(chat_id=admin, menu_button=admin_menu)
+            put("synced_admin", admin)
             put("menu_version", operations.VERSION)
-            outcome = {"ok": True, "message": "已同步并核对命令列表"}
+            outcome = {
+                "ok": True,
+                "message": "已同步并核对命令列表"
+                if admin
+                else "已推送 /myid，待绑定管理员",
+            }
         except (TelegramError, ValueError, TypeError, OSError) as exc:
             reason = (
                 type(exc).__name__
                 if not isinstance(exc, ValueError)
-                else "未绑定或回读不一致"
+                else "命令回读不一致"
             )
             outcome = {"ok": False, "message": f"{stage}失败 · {reason}"}
         outcome["time"] = bot.now()
@@ -298,7 +304,7 @@ async def command(update, context):
         target = bot.parse_user_id(context.args)
         if not target:
             return await msg.reply_text(
-                "用法 /export 用户ID。全量导出请在网页确认密码。"
+                "用法 /export 用户ID。全量导出请在管理台的「数据备份」中下载记录。"
             )
         data = bytearray()
         for line in operations.export(target):

@@ -5,7 +5,6 @@ import QRCode from 'qrcode';
 import { api, notify } from './api';
 import Button from './components/ui/button/Button.vue';
 const user = ref<any>(),
-  password = ref(''),
   otp = ref(''),
   secret = ref(''),
   qr = ref(''),
@@ -16,8 +15,8 @@ async function load() {
 }
 onMounted(load);
 async function change(action: string, more: any = {}) {
+  if (action === 'remove' && !confirm('确认移除此通行密钥？')) return;
   const r = await api('account/' + action, {
-    password: password.value,
     otp: otp.value,
     ...more,
   });
@@ -28,21 +27,18 @@ async function change(action: string, more: any = {}) {
   }
   codes.value = r.codes;
   secret.value = '';
-  password.value = '';
   next.value = '';
   otp.value = '';
   notify('安全设置已更新');
   await load();
 }
 async function enroll() {
-  const a = await api('passkey/add', { password: password.value });
+  const a = await api('passkey/add', {});
   const credential = await startRegistration({ optionsJSON: a.options });
   await api('passkey/add', {
-    password: password.value,
     ticket: a.ticket,
     credential,
   });
-  password.value = '';
   await load();
   notify('通行密钥已添加');
 }
@@ -52,18 +48,12 @@ async function enroll() {
     <section class="panel">
       <h2>{{ user.name }} · 管理员</h2>
       <label
-        >当前密码<input
-          v-model="password"
-          autocomplete="current-password"
-          type="password"
-          placeholder="修改安全设置前请填写"
-      /></label>
-      <label
         >新密码<input
           type="password"
           autocomplete="new-password"
           v-model="next"
-          placeholder="至少 12 位字符"
+          minlength="6"
+          placeholder="至少 6 个字符"
       /></label>
       <div class="actions">
         <Button variant="outline" @click="change('password', { new: next })"

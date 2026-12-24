@@ -19,7 +19,7 @@ import moderation
 import store
 from store import audit, cfg, first, put, rows, run
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 REPO = "sanqixy-sudo/relay-desk"
 FAILURES = (
     ValueError,

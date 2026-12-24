@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Fresh installation only. Run as root on the Docker host.
+# Run as root on the Docker host. Upgrades require an explicit --upgrade.
 set -Eeuo pipefail
 umask 077
 
 fail() { printf '安装停止，%s\n' "$*" >&2; exit 1; }
 
 install_relay_desk() {
-  local version=v2.2.0 repo=sanqixy-sudo/relay-desk
+  local version=v2.2.1 repo=sanqixy-sudo/relay-desk
   local target=/opt/relay-desk project=relay-desk port=13333
   local command volume source image code mapping arch file assets digest
   [[ $EUID -eq 0 && $(uname -s) == Linux ]] || fail '请使用 Linux root 用户运行。'
@@ -17,18 +17,42 @@ install_relay_desk() {
   docker info >/dev/null || fail 'Docker 未启动。'
   docker compose version >/dev/null || fail '需要 Docker Compose v2。'
   [[ $(docker compose up --help) == *"--wait "* ]] || fail '请升级 Compose 以支持 --wait。'
-  [[ ! -e "$target" && ! -L "$target" ]] || fail "$target 已存在，不覆盖。请在该目录运行 docker compose ps 核对。"
-  [[ -z $(docker ps -aq --filter "label=com.docker.compose.project=$project") ]] || fail '同名项目已存在。'
-  for volume in relay_data relay_secrets; do
-    if docker volume inspect "${project}_$volume" >/dev/null 2>&1; then
-      fail "发现已有数据卷 ${project}_$volume，不覆盖。"
+  local upgrade=false previous script_dir
+  if [[ ${1:-} == --upgrade ]]; then
+    upgrade=true
+    shift
+  fi
+  [[ $# -eq 0 || ( $# -eq 1 && $1 == --local ) ]] || fail '仅支持 [--upgrade] [--local]。'
+  if [[ ${1:-} == --local ]]; then script_dir=$(cd "$(dirname "$0")" && pwd); fi
+  if $upgrade; then
+    [[ -d "$target" && ! -L "$target" ]] || fail "未找到 $target 的原安装。"
+    cd "$target"
+    [[ -f .env && ! -L .env && -f docker-compose.yml && ! -L docker-compose.yml ]] || fail '缺少原部署配置。'
+    grep -Fxq "COMPOSE_PROJECT_NAME=$project" .env && grep -Fxq "RELAY_PORT=$port" .env || fail '仅支持默认项目和端口。'
+    previous=$(docker compose config --images)
+    case "$previous" in
+      relay-desk:"$version"|relay-desk:source-"$version") echo "已经是 $version"; return ;;
+      relay-desk:2.2.0|relay-desk:v2.2.0|relay-desk:source-v2.2.0) ;;
+      *) fail '仅支持升级一键安装的 v2.2.0。' ;;
+    esac
+    grep -Fxq "RELAY_IMAGE=$previous" .env || fail '镜像配置与 .env 不一致。'
+    for volume in relay_data relay_secrets; do
+      docker volume inspect "${project}_$volume" >/dev/null || fail "缺少原数据卷 $volume。"
+    done
+  else
+    [[ ! -e "$target" && ! -L "$target" ]] || fail "$target 已存在，不覆盖。请在该目录运行 docker compose ps 核对。"
+    [[ -z $(docker ps -aq --filter "label=com.docker.compose.project=$project") ]] || fail '同名项目已存在。'
+    for volume in relay_data relay_secrets; do
+      if docker volume inspect "${project}_$volume" >/dev/null 2>&1; then
+        fail "发现已有数据卷 ${project}_$volume，不覆盖。"
+      fi
+    done
+    if command -v ss >/dev/null && [[ -n $(ss -Hltn "sport = :$port") ]]; then
+      fail "本机端口 $port 已被占用。"
     fi
-  done
-  if command -v ss >/dev/null && [[ -n $(ss -Hltn "sport = :$port") ]]; then
-    fail "本机端口 $port 已被占用。"
   fi
   if [[ ${1:-} == --local ]]; then
-    source=$(cd "$(dirname "$0")" && pwd)
+    source=$script_dir
   else
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -58,6 +82,25 @@ install_relay_desk() {
     image="relay-desk:source-$version"
     echo '使用本地源码构建，首次安装需要几分钟。'
     DOCKER_BUILDKIT=1 docker build -t "$image" "$source" </dev/null
+  fi
+  if $upgrade; then
+    cmp -s docker-compose.yml "$source/docker-compose.yml" || fail 'Compose 文件已自定义，请手动升级。'
+    [[ "$(RELAY_IMAGE="$image" docker compose config --images)" == "$image" ]] || fail '检测到镜像覆盖配置。'
+    echo "正在保存数据库快照，并从 $previous 升级到 $version …"
+    docker compose exec -T relay python -c 'import store, sys
+store.init()
+if store.get("restore"):
+    sys.exit("存在待恢复任务，请先核对备份设置。")
+print(store.backup())' </dev/null
+    if RELAY_IMAGE="$image" docker compose up -d --pull never --wait --wait-timeout 120 </dev/null &&
+       curl --noproxy '*' -fsS --max-time 5 "http://127.0.0.1:$port/health" >/dev/null &&
+       sed -i "s|^RELAY_IMAGE=.*|RELAY_IMAGE=$image|" .env; then
+      printf '已升级到 %s，原账号、配置和数据卷已保留。请刷新网页。\n' "$version"
+      return
+    fi
+    echo '升级未通过，正在切回原镜像。' >&2
+    docker compose up -d --pull never --wait --wait-timeout 120 </dev/null || fail "切回失败，请在 $target 中检查 docker compose logs。"
+    fail '已切回原镜像。'
   fi
   mkdir -m 700 "$target"
   cd "$target"

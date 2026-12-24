@@ -1,5 +1,20 @@
 # 更新日志
 
+## v2.2.1
+
+- 连接机器人后即可推送 `/myid`。在「机器人设置」点机器人链接获取数字 ID，绑定前只提供 ID 查询。绑定成功后可推送完整菜单。
+- 「本站域名」支持一键填入当前 HTTPS 地址。欢迎语、联系方式、快捷回复和离线回复改为可选折叠项，附使用说明。
+- 管理员密码最低 6 个字符，已有密码继续有效。登录后操作无需重复输入密码。请保护好已登录的设备，共用设备用完请退出。
+- 新增一键升级。对默认安装的 v2.2.0，脚本在升级前保存数据库快照，保留账号、设置和数据卷。如果新容器未通过健康检查，将尝试切回旧镜像。
+
+在原服务器上以 root 运行，完成后刷新管理台。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.1/install.sh | bash -s -- --upgrade
+```
+
+此命令适用于默认目录 `/opt/relay-desk` 和端口 `13333`。自定义部署请参考[部署指南](https://github.com/sanqixy-sudo/relay-desk/blob/v2.2.1/docs/DOCKER.md)。
+
 ## v2.2.0
 
 Relay Desk 首个独立仓库版本。

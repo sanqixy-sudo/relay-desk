@@ -34,7 +34,7 @@ import moderation
 import operations
 import relay
 import store
-from accounts import private, require, sensitive
+from accounts import private, require
 from store import audit, cfg, first, get, put, rows, run
 
 
@@ -275,7 +275,7 @@ def proposal(data):
 
 @api.post("/settings")
 async def save_settings(request: Request, d: dict):
-    sensitive(request, d)
+    accounts.limit(request, "settings", 30)
     c = proposal(d["config"])
     c.public_url = site_origin(request, c.public_url) if c.public_url.strip() else ""
     c.cf_secret = c.cf_secret.strip() or cfg.cf_secret
@@ -388,7 +388,7 @@ async def save_settings(request: Request, d: dict):
     store.configure(c)
     if sync:
         put("synced_admin", None)
-        if c.auto_commands and bot.ADMIN_ID and relay.app and relay.app.running:
+        if c.auto_commands and relay.app and relay.app.running:
             await menu.sync(relay.client())
     audit("保存设置")
     return await settings()
@@ -411,7 +411,7 @@ async def ai(action: str, request: Request, d: dict):
 
 @api.post("/bot/{action}")
 async def control(request: Request, action: str, d: dict):
-    sensitive(request, d)
+    accounts.limit(request, "bot-control", 15)
     if action == "token":
         token = d["token"].strip()
         try:
@@ -428,8 +428,13 @@ async def control(request: Request, action: str, d: dict):
         put("bot_id", uid)
         relay.tickets.clear()
     elif action == "bind":
-        uid = int(d["uid"])
-        require(0 < uid < 2**52, "请输入正整数 ID")
+        raw = str(d.get("uid", "")).strip()
+        require(
+            raw.isascii() and raw.isdecimal() and len(raw) <= 16,
+            "请填写 /myid 返回的纯数字 ID",
+        )
+        uid = int(raw)
+        require(0 < uid < 2**52, "请输入有效的 Telegram ID")
         return {"ticket": await relay.issue("bind", uid)}
     elif action == "finish":
         t = relay.tickets.get(d["ticket"])
@@ -448,8 +453,8 @@ async def control(request: Request, action: str, d: dict):
         audit("绑定管理员", t["uid"])
     elif action == "commands":
         require(
-            bot.ADMIN_ID and relay.app and relay.app.running,
-            "请先连接机器人并绑定管理员",
+            relay.app and relay.app.running,
+            "请先在机器人设置中连接机器人",
         )
         await menu.sync(relay.client())
         return await settings()
@@ -869,7 +874,6 @@ async def operation(action: str, request: Request, d: dict):
             return operations.draft(d["body"])
         except ValueError as exc:
             raise HTTPException(400, str(exc))
-    sensitive(request, d)
     if action in ("cancel", "confirm"):
         require(operations.act(d["id"], action), "群发已失效或关闭")
     elif action == "rollback":
@@ -930,15 +934,15 @@ async def search_messages(uid: int, q: str):
 
 
 @api.post("/backup")
-async def backup(request: Request, d: dict):
-    sensitive(request, d)
+async def backup(request: Request):
+    accounts.limit(request, "data-operations", 15)
     path = await operations.snapshot()
     return FileResponse(path, filename=path.name, media_type="application/octet-stream")
 
 
 @api.post("/restore")
 async def plan_restore(request: Request, d: dict):
-    sensitive(request, d)
+    accounts.limit(request, "data-operations", 15)
     name = d.get("name")
     if name:
         require(name in store.snapshots(), "备份不存在")
@@ -949,7 +953,7 @@ async def plan_restore(request: Request, d: dict):
 
 @api.post("/cleanup")
 async def clean(request: Request, d: dict):
-    sensitive(request, d)
+    accounts.limit(request, "data-operations", 15)
     days = bot.parse_cleanup_scope(d["days"])
     audit("清理历史", d["days"])
     return {"deleted": await asyncio.to_thread(bot.clear_message_history, days)}

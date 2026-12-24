@@ -21,7 +21,18 @@ from webauthn.helpers.structs import (
 
 import bot
 import relay
-from store import audit, cfg, digest, first, get, put, rows, run
+from store import (
+    PASSWORD_HINT,
+    audit,
+    cfg,
+    digest,
+    first,
+    get,
+    put,
+    rows,
+    run,
+    valid_password_length,
+)
 
 router = APIRouter()
 hasher = PasswordHasher()
@@ -69,16 +80,6 @@ def password(owner, pw):
         return bool(owner and hasher.verify(owner["hash"], pw))
     except VerificationError:
         return False
-
-
-def sensitive(req, data):
-    private(req)
-    limit(req, "reauth", 15)
-    require(
-        password(get("owner"), data.get("password", "")),
-        "请重新输入正确的管理员密码",
-        403,
-    )
 
 
 def second(owner, otp):
@@ -155,10 +156,8 @@ async def setup(request: Request, response: Response, d: dict):
         and hmac.compare_digest(hashed, digest(d["code"].strip())),
         "安装码无效或已过期",
     )
-    require(
-        1 <= len(d["name"].strip()) <= 64 and 12 <= len(d["password"]) <= 256,
-        "账号必填，密码至少 12 位",
-    )
+    require(1 <= len(d["name"].strip()) <= 64, "账号长度应为 1 至 64 个字符")
+    require(valid_password_length(d.get("password")), PASSWORD_HINT)
     put("owner", {"name": d["name"].strip(), "hash": hasher.hash(d["password"])})
     put("install", None)
     return session(request, response, "首次安装")
@@ -271,7 +270,8 @@ async def account(request: Request):
 
 @router.post("/account/{action}")
 async def update(request: Request, action: str, d: dict):
-    sensitive(request, d)
+    private(request)
+    limit(request, "account", 15)
     owner = get("owner")
     if action == "begin":
         require(not owner.get("totp"))
@@ -300,7 +300,7 @@ async def update(request: Request, action: str, d: dict):
         for key in ("totp", "last", "codes"):
             owner.pop(key, None)
     elif action == "password":
-        require(12 <= len(d["new"]) <= 256, "密码至少 12 位")
+        require(valid_password_length(d.get("new")), PASSWORD_HINT)
         owner["hash"] = hasher.hash(d["new"])
     elif action == "remove":
         owner["keys"].pop(d["key"], None)
@@ -317,6 +317,8 @@ async def update(request: Request, action: str, d: dict):
 
 @router.post("/passkey/{mode}")
 async def passkey(request: Request, response: Response, mode: str, d: dict):
+    if mode == "add":
+        private(request)
     limit(request, "webauthn", 20)
     owner = get("owner")
     require(
@@ -324,8 +326,6 @@ async def passkey(request: Request, response: Response, mode: str, d: dict):
     )
     rp = urlsplit(cfg.public_url).hostname
     add = mode == "add"
-    if add:
-        sensitive(request, d)
     keys = owner.setdefault("keys", {})
     if not d.get("credential"):
         allowed = [

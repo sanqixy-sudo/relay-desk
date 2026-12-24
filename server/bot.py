@@ -781,6 +781,8 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     if not user:
         return
+    if context.args == ["myid"]:
+        return await myid(update, context)
     if is_admin(user.id):
         with db() as conn:
             first_use = conn.execute("select 1 from admin_onboarding where admin_id=?", (user.id,)).fetchone() is None
@@ -1423,13 +1425,17 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def myid(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.effective_message.reply_text(f"你的 Telegram ID：{update.effective_user.id}")
+    await update.effective_message.reply_text(
+        f"你的 Telegram ID：<code>{update.effective_user.id}</code>",
+        parse_mode=ParseMode.HTML,
+    )
 
 def application():
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("myid", myid, filters=filters.ChatType.PRIVATE))
     app.add_error_handler(error_handler)
     if not ADMIN_ID:
+        app.add_handler(CommandHandler("start", myid, filters=filters.ChatType.PRIVATE))
         app.add_handler(CallbackQueryHandler(callbacks, pattern="^desk:"))
         return app
     private_chat = filters.ChatType.PRIVATE

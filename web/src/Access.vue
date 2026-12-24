@@ -173,13 +173,13 @@ onMounted(async () => {
             <div class="field">
               <LockKeyhole /><Input
                 required
-                minlength="12"
+                minlength="6"
                 type="password"
                 :autocomplete="
                   info.initialized ? 'current-password' : 'new-password'
                 "
                 v-model="form.password"
-                :placeholder="info.initialized ? '输入密码' : '至少 12 位字符'"
+                :placeholder="info.initialized ? '输入密码' : '至少 6 个字符'"
               /></div
           ></label>
           <label v-if="info.totp"

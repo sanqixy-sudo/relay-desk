@@ -10,7 +10,6 @@ const days = ref(7),
   tests = ref<any[]>([]),
   draft = ref<any>(),
   body = ref(''),
-  password = ref(''),
   busy = ref(false),
   filter = ref('');
 async function load() {
@@ -35,8 +34,6 @@ function sum(key: string) {
 }
 async function action(name: string, id?: string) {
   if (busy.value) return;
-  const sensitive = ['confirm', 'cancel', 'rollback', 'export'].includes(name);
-  if (sensitive && !password.value) return notify('请填写操作确认密码');
   if (
     name === 'rollback' &&
     !confirm(
@@ -51,10 +48,8 @@ async function action(name: string, id?: string) {
     const result = await api('operations/' + name, {
       body: name === 'draft' ? body.value : undefined,
       id,
-      password: sensitive ? password.value : undefined,
       target: hub.value?.rollback,
     });
-    if (sensitive) password.value = '';
     if (name === 'check') tests.value = result;
     if (name === 'draft') draft.value = result;
     if (name === 'confirm') {
@@ -230,7 +225,6 @@ const states: Record<string, string> = {
       </p>
       <template v-else>
         <p>目标镜像 · {{ hub.rollback }}</p>
-        <label>操作确认密码<input type="password" v-model="password" /></label>
         <div class="actions">
           <Button
             variant="destructive"
@@ -246,7 +240,6 @@ const states: Record<string, string> = {
       <p>
         JSON Lines 格式，包含所有联系人消息及 ID，不含媒体文件。请妥善保管。
       </p>
-      <label>导出确认密码<input v-model="password" type="password" /></label>
       <div class="actions">
         <Button variant="outline" :disabled="busy" @click="action('export')"
           ><Download />下载记录</Button
@@ -275,7 +268,6 @@ const states: Record<string, string> = {
             >生成预览</Button
           >
         </div>
-        <label>操作确认密码<input type="password" v-model="password" /></label>
         <div class="inset" v-if="draft">
           <strong>将向 {{ draft.count }} 位未屏蔽联系人发送</strong>
           <p class="pre py-3">{{ draft.body }}</p>

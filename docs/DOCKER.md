@@ -6,24 +6,34 @@
 
 [按快速安装步骤操作](../README.md#快速安装)。一键脚本优先使用 GitHub Release 中按架构发布的镜像，获取不到清单时在本机构建指定版本，无需登录 GitHub Packages。若已下载完整源码，也可在仓库根目录用 root 执行 `bash install.sh --local`。脚本创建独立的 Compose 目录，源码更新时请先备份，再从目标版本源码构建新的镜像标签，修改部署目录 .env 的 RELAY_IMAGE 后执行 `docker compose up -d --pull never --wait`。
 
+## 升级默认安装
+
+已通过一键脚本安装 v2.2.0 且保留默认路径、端口及 Compose 文件时，在原服务器以 root 执行以下命令。请先确保原服务运行正常。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.1/install.sh | bash -s -- --upgrade
+```
+
+脚本检查部署参数和数据卷，在原数据卷中保存快照并切换镜像。升级期间机器人短暂重启。新容器健康检查通过后才更新 `.env`，未通过会尝试切回旧镜像。完成后刷新网页。请另行保管主密钥备份。
+
 ## 在自己的 GitHub 仓库构建镜像
 
 1. 将本次代码合入自己的默认分支。Fork 的 Actions 默认可能停用，在仓库的 Actions 页面启用。运行工作流所需的包写入权限已在发布任务中声明。组织策略仍须允许创建 Packages。
 2. 分支提交和拉取请求执行后端测试、前端类型检查与构建、AMD64 及 ARM64 原生容器测试。手动运行也只验收。ARM64 使用 GitHub 托管的 `ubuntu-24.04-arm`，私有仓库需确认该 runner 可用。
-3. 验收通过后，在 GitHub Releases 基于已合并的提交创建新的稳定标签，例如 `v2.2.0`。只有推送 `v主版本.次版本.修订号` 才会发布。发布任务使用 `GITHUB_TOKEN` 和 Buildx 推送同名版本与 `latest`。无需在仓库保存机器人密钥。
-4. 在 Actions 确认发布成功，打开 Packages 核对镜像及两个架构。GHCR 包可能默认为私有。公开项目可在 Package settings 中将包设为 Public。私有部署应在服务器通过 `docker login ghcr.io` 使用仅有读取权限的凭据。若仓库改名，请在服务器设置 `RELAY_IMAGE=ghcr.io/小写所有者/小写仓库名:v2.2.0`。
+3. 验收通过后，在 GitHub Releases 基于已合并的提交创建新的稳定标签，例如 `v2.2.1`。只有推送 `v主版本.次版本.修订号` 才会发布。发布任务使用 `GITHUB_TOKEN` 和 Buildx 推送同名版本与 `latest`。无需在仓库保存机器人密钥。
+4. 在 Actions 确认发布成功，打开 Packages 核对镜像及两个架构。GHCR 包可能默认为私有。公开项目可在 Package settings 中将包设为 Public。私有部署应在服务器通过 `docker login ghcr.io` 使用仅有读取权限的凭据。若仓库改名，请在服务器设置 `RELAY_IMAGE=ghcr.io/小写所有者/小写仓库名:v2.2.1`。
 
 ## 使用本地构建的 AMD64 镜像
 
-如果手头已有 `relay-desk-2.2-amd64.tar.gz`，将其与 `docker-compose.yml` 放在服务器同一目录。仅适合 Linux x86_64。无需等待首次发布，执行
+如果手头已有 `relay-desk-v2.2.1-linux-amd64.tar.gz`，将其与 `docker-compose.yml` 放在服务器同一目录。仅适合 Linux x86_64。无需等待首次发布，执行
 
 ```bash
-docker load -i relay-desk-2.2-amd64.tar.gz
-RELAY_IMAGE=relay-desk:2.2.0 docker compose up -d --wait
+docker load -i relay-desk-v2.2.1-linux-amd64.tar.gz
+RELAY_IMAGE=relay-desk:v2.2.1 docker compose up -d --wait
 docker compose exec relay python store.py setup-code
 ```
 
-在同目录的 `.env` 保存 `RELAY_IMAGE=relay-desk:2.2.0`，后续命令会继续使用本地镜像。切换到 GHCR 时再修改该值。服务器上应另外保存数据卷和密钥卷。
+在同目录的 `.env` 保存 `RELAY_IMAGE=relay-desk:v2.2.1`，后续命令会继续使用本地镜像。切换到 GHCR 时再修改该值。服务器上应另外保存数据卷和密钥卷。
 
 ## 服务器及面板
 
@@ -32,7 +42,7 @@ docker compose exec relay python store.py setup-code
 把仓库根目录的 [docker-compose.yml](../docker-compose.yml) 复制到服务器的 `/opt/relay-desk` 目录。容器内服务继续使用 8090，宿主机默认监听 `127.0.0.1:13333`。生产环境建议在同目录 `.env` 填入实际发布的镜像版本来固定升级时机，例如
 
 ```dotenv
-RELAY_IMAGE=ghcr.io/sanqixy-sudo/relay-desk:v2.2.0
+RELAY_IMAGE=ghcr.io/sanqixy-sudo/relay-desk:v2.2.1
 RELAY_PORT=13333
 ```
 
@@ -69,17 +79,17 @@ location / {
 
 ## 网页初始化
 
-1. 通过自己的 HTTPS 域名打开首页。提供一次性安装码，创建管理员账号，密码至少 12 位。
-2. 在「机器人设置」填写当前密码和 BotFather 提供的 Token，点击「校验并连接」。服务先检查 getMe 和现有 Webhook。已设置 Webhook 时先从旧服务解除，避免错误切换。Token 更新限同一个机器人。
-3. 用自己的 Telegram 账号私聊该机器人，发送 `/myid`。收到数字 ID 后在网页输入该 ID 和当前密码，点击「发送绑定请求」。在 Telegram 核对短码并确认，回网页点击「已确认，完成绑定」。两分钟内完成。绑定前没有用户中继功能。以后所有人都可以私聊查询自己的 ID。
+1. 通过自己的 HTTPS 域名打开首页。提供一次性安装码，创建管理员账号，密码长度为 6 至 256 个字符。公网部署建议使用更长的独立密码并启用动态二次验证。
+2. 在「机器人设置」填写 BotFather 提供的 Token，点击「校验并连接」。服务先检查 getMe 和现有 Webhook。已设置 Webhook 时先从旧服务解除，避免错误切换。Token 更新限同一个机器人。
+3. 用自己的 Telegram 账号私聊该机器人，发送 `/myid`。收到数字 ID 后在网页输入该 ID，点击「发送绑定请求」。在 Telegram 核对短码并确认，回网页点击「已确认，完成绑定」。两分钟内完成。绑定前没有用户中继功能。以后所有人都可以私聊查询自己的 ID。
 4. 在「机器人设置」填写当前站点的 HTTPS 地址，不带路径，保存。配置欢迎语、联系方式、快捷回复、每分钟限速和离线回复。离线回复每位联系人每小时至多一次。
 5. 在「安全中心」启用验证器并离线保存一次性恢复码。推荐再添加通行密钥。启用动态验证后所有登录方式均需动态码或恢复码。Telegram 登录时只确认本人主动发起且短码一致的请求。会话有效期 7 天，可在设备列表注销。更换域名前先在旧地址移除通行密钥并清空公网地址。
 
 ### Telegram 入口和命令
 
-在「机器人设置」开启 Telegram 管理台后，绑定的管理员私聊发送 `/web`，即可从概览卡片打开管理台、客服会话、联系人、广告复核或设置。服务器会检查 Telegram 签名、五分钟有效期及管理员 ID。首次登录新会话时按账号设置检查动态码，已用过的登录数据不能再创建会话。密码确认仍适用于保存设置、备份等敏感操作。
+在「机器人设置」开启 Telegram 管理台后，绑定的管理员私聊发送 `/web`，即可从概览卡片打开管理台、客服会话、联系人、广告复核或设置。服务器会检查 Telegram 签名、五分钟有效期及管理员 ID。首次登录新会话时按账号设置检查动态码，已用过的登录数据不能再创建会话。登录后的管理操作使用当前会话，无需重复输入管理员密码。请在共用设备上及时退出登录。其他人若取得已登录的会话，也能修改密码、添加通行密钥或导出聊天记录。
 
-访客命令为 `/start`、`/myid`、`/help`、`/verify`、`/status`。普通用户仅在 Turnstile 模式下收到验证网页按钮。管理员可使用 `/sessions`（兼容 `/list`）、`/unread`、`/review`、`/whitelist`、`/dashboard`、`/settings` 等命令，完整列表见 `/help`。命令默认在绑定或更改菜单时推送。在「命令管理」检查两组命令预览，填写管理员密码后点「重新推送命令」，页面显示最近一次回读核对结果。菜单按钮默认显示命令，管理员可单独改为打开管理台。
+访客命令为 `/start`、`/myid`、`/help`、`/verify`、`/status`。普通用户仅在 Turnstile 模式下收到验证网页按钮。管理员可使用 `/sessions`（兼容 `/list`）、`/unread`、`/review`、`/whitelist`、`/dashboard`、`/settings` 等命令，完整列表见 `/help`。首次连接时默认只推送 `/myid`。关闭自动推送后仍可手动推送，也可直接在私聊中输入命令。绑定或更改菜单时默认推送完整命令。在「命令管理」检查两组命令预览，点「重新推送命令」，页面显示最近一次回读核对结果。菜单按钮默认显示命令，管理员可单独改为打开管理台。
 
 ### 测试 Cloudflare Turnstile
 
@@ -87,7 +97,7 @@ location / {
 2. 输入本站域名（如 `https://relay.example.com`，不带路径），或点「使用当前域名」。此地址与「机器人设置」共用。填写 Site Key 和 Secret Key。已保存的私钥不会显示，留空表示沿用。
 3. 点「测试 CF 验证」并完成页面中的组件验证。此时无需先保存。服务端使用本次填写的私钥向 Cloudflare Siteverify 请求核验，还会核对主机名、操作名和一次性标识。只有全部通过才显示成功。测试不写入访客状态，不会触发机器人消息。演示密钥无法证明生产配置可用。
 4. 组件加载失败时检查浏览器拦截规则和网络。域名未授权时检查 Turnstile 允许列表。私钥错误时核对两把密钥是否属于同一组件。服务器连接失败时检查容器访问 `challenges.cloudflare.com` 的能力。
-5. 测试通过后输入管理员密码并保存。用另一个 Telegram 账号发 `/verify`，通过机器人下发的限时按钮验收 Telegram 身份校验与消息放行。单独打开 `/verify` 不含 Telegram 签名和一次性标识，不能验证身份。
+5. 测试通过后直接保存设置。用另一个 Telegram 账号发 `/verify`，通过机器人下发的限时按钮验收 Telegram 身份校验与消息放行。单独打开 `/verify` 不含 Telegram 签名和一次性标识，不能验证身份。
 
 ### 验证与广告
 
@@ -119,10 +129,10 @@ location / {
 
 ### 管理工具与服务诊断
 
-在「群发通知」开启功能并保存后，输入正文生成收件人预览，再用密码确认。Telegram 也可发送 `/broadcast 通知内容`，随后点击确认。预览两分钟有效，发送前会再次排除已屏蔽用户。`/cancel` 取消选中会话和未完成群发，已在发送中的单条消息可能仍会送达。请只向同意接收通知的联系人群发。
+在「群发通知」开启功能并保存后，输入正文生成收件人预览，核对内容和人数后点击「确认群发」。Telegram 也可发送 `/broadcast 通知内容`，随后点击确认。预览两分钟有效，发送前会再次排除已屏蔽用户。`/cancel` 取消选中会话和未完成群发，已在发送中的单条消息可能仍会送达。请只向同意接收通知的联系人群发。
 
 - `/ping` 检测 Telegram 与已配置模型的延迟，`/stats` 显示今日统计。「数据统计」可切换今天、7 天和 30 天。模型单价按每百万 Token 设置，主备请使用相同币种。缺失 Token 数据的调用不计费用。
-- `/export 用户ID` 向绑定管理员发送对应会话的 JSON Lines 文本记录，最多 15 MiB。网页「数据备份」允许再次确认密码后下载全部聊天记录。`/backup` 在服务器生成快照。
+- `/export 用户ID` 向绑定管理员发送对应会话的 JSON Lines 文本记录，最多 15 MiB。网页「数据备份」可直接下载全部聊天记录。`/backup` 在服务器生成快照。
 - 「服务检测」检查数据库、Telegram、主备模型、域名 HTTPS 和 CF 服务端。模型测试可能产生费用。完整 CF 验证仍需在「人机验证」点击测试按钮。登录失败及服务故障提醒合并发送，同类提醒间隔 10 分钟。Telegram 不可用期间无法实时送出提醒，恢复后补发。
 - 「版本更新」检查本仓库 GitHub Releases 的最新稳定版，可启用每日检查。检查不会自动拉取或替换运行中的镜像。
 
@@ -148,7 +158,7 @@ docker compose cp relay:/tmp/restored.sqlite ./relay.sqlite
 python3 ops/host.py --previous relay-desk:2.1.0
 ```
 
-助手每 30 秒检查一次容器健康状态，恢复后可触发补发提醒。网页只能请求回滚至启动助手时指定的本地镜像。确认密码及目标后，助手停机、保存 before-restore.sqlite、移除新版专用配置、退出所有登录并取消未完成的群发，然后写入 docker-compose.override.yml 固定旧镜像 ID。成功后助手退出。回滚只支持 2.2 到 2.1.0。切换回 2.2 时要移走助手生成的 override 文件，重新检查新版设置。操作前请额外保留数据库和密钥离线副本。容器持续停机期间应依靠独立监控。
+助手每 30 秒检查一次容器健康状态，恢复后可触发补发提醒。网页只能请求回滚至启动助手时指定的本地镜像。确认回滚目标后，助手停机、保存 before-restore.sqlite、移除新版专用配置、退出所有登录并取消未完成的群发，然后写入 docker-compose.override.yml 固定旧镜像 ID。成功后助手退出。回滚只支持 2.2 到 2.1.0。切换回 2.2 时要移走助手生成的 override 文件，重新检查新版设置。操作前请额外保留数据库和密钥离线副本。容器持续停机期间应依靠独立监控。
 
 ## 备份、恢复和升级
 
@@ -189,8 +199,8 @@ python3 -m venv server/.venv
 server/.venv/bin/python -m pip install -r server/requirements.lock
 server/.venv/bin/python -m unittest discover -s server -v
 (cd web && npm ci && npm run build)
-docker build -t relay-desk:2.2.0 .
-RELAY_IMAGE=relay-desk:2.2.0 docker compose up -d --wait
+docker build -t relay-desk:v2.2.1 .
+RELAY_IMAGE=relay-desk:v2.2.1 docker compose up -d --wait
 ```
 
 直接运行可在 server 目录执行 `.venv/bin/python -m uvicorn main:app --port 8090`，另开终端在同一目录运行 `.venv/bin/python store.py setup-code`。前端构建结果由 FastAPI 托管。GET /health 验证服务和数据库，机器人联网状态以后台为准。

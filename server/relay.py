@@ -100,14 +100,11 @@ async def restart():
             )
             state = "运行中" if bot.ADMIN_ID else "待绑定"
             audit(state, name)
-            if bot.ADMIN_ID and (
-                get("old_admins")
-                or (
-                    cfg.auto_commands
-                    and (
-                        get("synced_admin") != bot.ADMIN_ID
-                        or get("menu_version") != operations.VERSION
-                    )
+            if get("old_admins") or (
+                cfg.auto_commands
+                and (
+                    get("synced_admin") != bot.ADMIN_ID
+                    or get("menu_version") != operations.VERSION
                 )
             ):
                 await menu.sync(app.bot, cleanup_only=not cfg.auto_commands)

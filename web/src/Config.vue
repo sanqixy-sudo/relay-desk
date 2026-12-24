@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   Bot,
   ShieldCheck,
@@ -16,8 +16,7 @@ import Button from './components/ui/button/Button.vue';
 import { api, notify, modes } from './api';
 const props = defineProps<{ page: number; settings: any; stats: any }>();
 const emit = defineEmits(['update', 'go']);
-const password = ref(''),
-  token = ref(''),
+const token = ref(''),
   uid = ref(props.settings.admin || ''),
   ticket = ref(''),
   days = ref('30');
@@ -26,6 +25,14 @@ const text = ref('上次你问的东西到了，还买吗？'),
   source = ref(''),
   c = ref<any>({});
 const busy = ref(false);
+const connected = computed(() =>
+  ['待绑定', '运行中'].includes(props.stats.state),
+);
+const idLink = computed(() =>
+  connected.value && props.stats.name
+    ? 'https://t.me/' + props.stats.name + '?start=myid'
+    : '',
+);
 const snapshot = ref('');
 function restore() {
   if (props.settings.restore) return submit('restore', { name: null });
@@ -48,10 +55,6 @@ watch(
   { immediate: true },
 );
 watch(
-  () => props.page,
-  () => (password.value = ''),
-);
-watch(
   () => c.value.api_base,
   (base, old) => {
     if (
@@ -64,16 +67,15 @@ watch(
   },
 );
 async function submit(path: string, extra: any = {}) {
-  if (!password.value) return notify('请在下方填写管理员密码');
+  if (busy.value) return;
   busy.value = true;
   try {
-    const result = await api(path, { ...extra, password: password.value });
+    const result = await api(path, extra);
     if (path === 'bot/bind') {
       ticket.value = result.ticket;
       notify('请在 Telegram 中点击确认');
       return;
     }
-    password.value = '';
     if (path === 'backup') {
       const link = document.createElement('a');
       link.href = URL.createObjectURL(result);
@@ -138,7 +140,7 @@ function cleanup() {
       <p>
         {{
           !stats.name
-            ? '从 @BotFather 获取 Token，填入下方并输入管理员密码。'
+            ? '从 @BotFather 获取 Token，填入下方并点击「校验并连接」。'
             : !stats.admin
               ? '私聊机器人发送 /myid，将返回的数字填入第 2 步，并在 Telegram 确认。'
               : '在下方填写 HTTPS 域名并保存，再前往人机验证和广告识别设置。'
@@ -196,12 +198,28 @@ function cleanup() {
         </div>
         <label
           >2. 管理员 Telegram ID<input
-            v-model="uid"
-            placeholder="输入自己的数字 ID"
+            v-model.trim="uid"
+            inputmode="numeric"
+            placeholder="只填自己的数字 ID，不含 @"
         /></label>
-        <p>私聊机器人发送 <code>/myid</code> 查询，首次绑定前仅开放此命令。</p>
+        <p>
+          <a
+            v-if="idLink"
+            :href="idLink"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="underline underline-offset-4"
+            >打开 @{{ stats.name }} 查询 ID</a
+          >
+          <span v-else>连接后打开机器人私聊</span>，点击「开始」或手动发送
+          <code>/myid</code>。复制回复中的数字填到上方，再发送绑定请求。
+        </p>
         <div class="actions">
-          <Button :disabled="busy || !uid" @click="submit('bot/bind', { uid })"
+          <Button
+            :disabled="
+              busy || !connected || !/^[1-9][0-9]{0,15}$/.test(String(uid))
+            "
+            @click="submit('bot/bind', { uid })"
             >发送绑定请求</Button
           ><Button
             v-if="ticket"
@@ -211,7 +229,10 @@ function cleanup() {
           >
         </div>
         <p v-if="ticket">
-          请在 Telegram 确认，核对 {{ ticket.slice(0, 6) }}，两分钟内完成绑定。
+          请在 Telegram 核对
+          {{
+            ticket.slice(0, 6)
+          }}，点击「本人确认」，两分钟内回到这里点「已确认，完成绑定」。
         </p>
       </template>
       <template v-if="page === 4">
@@ -565,7 +586,7 @@ function cleanup() {
             {{ settings.upload.ok ? '成功' : '失败，请检查凭据与路径' }}
           </p>
         </div>
-        <p>Relay Desk · v2.2.0 · SQLite WAL</p>
+        <p>Relay Desk · v2.2.1 · SQLite WAL</p>
         <label
           ><Switch v-model="c.backup" /> 每日备份，手动及自动合计保留 7
           份</label
@@ -609,32 +630,69 @@ function cleanup() {
       </template>
     </section>
     <section v-if="page === 6" class="panel">
-      <h2>消息与服务</h2>
-      <label
-        >机器人显示名称<input
-          maxlength="64"
-          v-model.trim="c.bot_name"
-          placeholder="保存后同步到 Telegram"
-      /></label>
-      <label
-        ><Switch v-model="c.anonymous_media" /> 复制媒体和长消息，隐藏 Telegram
-        转发来源</label
-      >
-      <p>管理卡片仍显示联系人身份。媒体内容本身可能含有个人信息。</p>
+      <h2>3. 本站域名</h2>
+      <p>
+        管理员通过 /web 打开管理台、访客使用 Cloudflare 验证时需要。只收发
+        Telegram 消息可留空。
+      </p>
       <label
         >本站域名（HTTPS）<input
-          v-model="c.public_url"
+          v-model.trim="c.public_url"
           placeholder="https://relay.example.com"
       /></label>
-      <label>欢迎语<textarea rows="3" v-model="c.welcome" /></label>
-      <label
-        >联系方式按钮链接<input
-          v-model="c.contact"
-          placeholder="https://t.me/…"
-      /></label>
-      <label>快捷回复 · 每行一条<textarea rows="4" v-model="c.quick" /></label>
-      <label><Switch v-model="c.offline" /> 离线自动回复</label
-      ><textarea v-if="c.offline" v-model="c.away" />
+      <div v-if="origin.startsWith('https://')" class="actions">
+        <Button variant="outline" @click="c.public_url = origin"
+          >使用当前域名</Button
+        >
+      </div>
+      <p>请从实际使用的 HTTPS 域名打开本页，填好后点击「保存设置」。</p>
+    </section>
+    <section v-if="page === 6" class="panel">
+      <h2>可选设置</h2>
+      <details class="mt-4">
+        <summary>机器人名称与转发来源</summary>
+        <label
+          >机器人显示名称<input
+            maxlength="64"
+            v-model.trim="c.bot_name"
+            placeholder="保存后同步到 Telegram"
+        /></label>
+        <p>只修改显示名称，@用户名保持不变。</p>
+        <label
+          ><Switch v-model="c.anonymous_media" /> 复制媒体和长消息，隐藏
+          Telegram 转发来源</label
+        >
+        <p>管理卡片仍显示联系人身份。媒体内容本身可能含有个人信息。</p>
+      </details>
+      <details class="mt-4">
+        <summary>访客欢迎语与联系方式</summary>
+        <label>欢迎语<textarea rows="3" v-model="c.welcome" /></label>
+        <p>访客发送 /start 时收到这段话。留空可关闭欢迎语。</p>
+        <label
+          >联系方式按钮链接<input
+            v-model.trim="c.contact"
+            placeholder="https://t.me/…"
+        /></label>
+        <p>
+          访客可点击欢迎语下方的「联系方式」打开此链接。留空隐藏按钮，不想公开个人账号时请留空。
+        </p>
+      </details>
+      <details class="mt-4">
+        <summary>
+          快捷回复与离线自动回复 · 离线回复{{ c.offline ? '已开启' : '已关闭' }}
+        </summary>
+        <label
+          >快捷回复 · 每行一条<textarea rows="4" v-model="c.quick" />
+        </label>
+        <p>在「在线客服」选一句填入输入框，可编辑后手动发送。</p>
+        <label><Switch v-model="c.offline" /> 离线自动回复</label>
+        <p>
+          需手动开关。开启后，消息转交成功时自动回复，每位访客每小时最多一次。
+        </p>
+        <label v-if="c.offline"
+          >离线回复内容<textarea v-model="c.away" />
+        </label>
+      </details>
     </section>
     <section class="panel" v-if="page === 11">
       <h2>Telegram 管理台与命令</h2>
@@ -657,16 +715,40 @@ function cleanup() {
       >
       <label
         ><Switch v-model="c.auto_commands" />
-        绑定或更改菜单后自动推送命令</label
+        连接、绑定或更改菜单后自动推送命令</label
       >
       <div class="actions">
         <Button
           variant="outline"
-          :disabled="busy || !stats.admin"
+          :disabled="busy || !connected"
           @click="submit('bot/commands')"
-          ><RefreshCw /> 重新推送命令</Button
+          ><RefreshCw />
+          {{ stats.admin ? '重新推送命令' : '推送 /myid 命令' }}</Button
+        >
+        <Button
+          v-if="!connected || !stats.admin"
+          variant="outline"
+          @click="emit('go', 6)"
+          >{{ connected ? '去绑定管理员' : '去连接机器人' }}</Button
         >
       </div>
+      <p v-if="!connected">
+        请先在「机器人设置」连接机器人。当前状态 · {{ stats.state }}
+      </p>
+      <p v-else-if="!stats.admin">
+        绑定前只推送 /myid。也可以直接
+        <a
+          :href="idLink"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="underline underline-offset-4"
+          >私聊 @{{ stats.name }}</a
+        >
+        发送 /myid，再到「机器人设置」填入返回的数字。绑定后可推送完整菜单。
+      </p>
+      <p v-else-if="!settings.config.auto_commands">
+        自动推送已关闭，仍可手动推送访客和管理员命令。
+      </p>
       <p>
         按已保存的配置推送。{{ settings.commands.sync.time || '尚未同步' }}
         {{ settings.commands.sync.message }}
@@ -676,7 +758,9 @@ function cleanup() {
         :key="k"
         class="mt-3"
       >
-        <summary>{{ role }}命令预览</summary>
+        <summary>
+          {{ stats.admin ? '' : '绑定后 · ' }}{{ role }}命令预览
+        </summary>
         <div
           class="row"
           v-for="(label, cmd) in settings.commands[k]"
@@ -864,15 +948,6 @@ function cleanup() {
           type="number"
       /></label>
       <p>关闭后保存会取消未完成的群发任务。</p>
-    </section>
-    <section class="panel">
-      <label class="pw"
-        >敏感操作确认<input
-          v-model="password"
-          type="password"
-          autocomplete="current-password"
-          placeholder="填写管理员密码后再操作"
-      /></label>
     </section>
     <Button :disabled="busy" @click="submit('settings', { config: c })"
       ><Save />保存设置</Button

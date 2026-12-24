@@ -161,10 +161,58 @@ async def challenge(msg, uid):
     )
     bot.store_challenge(uid, nonce)
     link = cfg.public_url + "/verify?nonce=" + nonce
-    await msg.reply_text(
+    prompt = await msg.reply_text(
         cfg.verification_text,
         reply_markup=Keys([[Button("打开安全验证", web_app=WebAppInfo(url=link))]]),
     )
+    run(
+        "INSERT INTO cf_prompts(nonce,uid,mid) VALUES(?,?,?)",
+        nonce,
+        uid,
+        prompt.message_id,
+    )
+    # Verification may finish before Telegram returns the send result.
+    if not first("SELECT 1 FROM challenges WHERE nonce=?", nonce):
+        await clear_cf_prompt(uid, nonce)
+
+
+async def clear_cf_prompt(uid, nonce):
+    row = first(
+        "SELECT mid,attempts FROM cf_prompts WHERE uid=? AND nonce=?", uid, nonce
+    )
+    if not row:
+        return
+    # Claim before awaiting Telegram so maintenance cannot race the verifier.
+    if not run(
+        """UPDATE cf_prompts SET attempts=attempts+1,next_try=?
+           WHERE uid=? AND nonce=? AND next_try<=?""",
+        time.time() + 60,
+        uid,
+        nonce,
+        time.time(),
+    ):
+        return
+    try:
+        async with asyncio.timeout(3):
+            deleted = await client().delete_message(uid, row["mid"])
+    except (TelegramError, ValueError, RuntimeError, TimeoutError):
+        deleted = False
+    if not deleted and row["attempts"] < 2:
+        return
+    if not deleted:
+        audit("验证提示清理失败", uid)
+    run("DELETE FROM cf_prompts WHERE uid=? AND nonce=?", uid, nonce)
+
+
+async def cleanup_cf_prompts():
+    for prompt in store.rows(
+        """SELECT p.uid,p.nonce FROM cf_prompts p
+           WHERE p.next_try<=? AND NOT EXISTS
+           (SELECT 1 FROM challenges c WHERE c.nonce=p.nonce AND c.uid=p.uid)
+           ORDER BY p.next_try LIMIT 20""",
+        time.time(),
+    ):
+        await clear_cf_prompt(prompt["uid"], prompt["nonce"])
 
 
 def identity(raw):
@@ -255,7 +303,9 @@ async def turnstile(data):
     bot.set_verified(uid)
     bot.reset_rate_limit(uid)
     bot.reset_verification_failures(uid)
-    if not verified(uid):
+    released = verified(uid)
+    await clear_cf_prompt(uid, nonce)
+    if not released:
         await client().send_message(uid, cfg.verify_success)
 
 
@@ -300,6 +350,7 @@ async def fallback_question(uid, nonce):
     await client().send_message(
         uid, "Cloudflare 暂时不可用，请在聊天中验证。\n" + question, reply_markup=keys
     )
+    await clear_cf_prompt(uid, nonce)
     audit("CF 切换本地验证", uid)
     return {"fallback": True}
 
@@ -947,6 +998,8 @@ async def maintenance():
                 ):
                     await clear_notice(app.bot, old["uid"], old["mid"], "progress_id")
             store.cleanup()
+            if app and app.running:
+                await cleanup_cf_prompts()
             today = datetime.now().date().isoformat()
             if cfg.backup and get("owner") and get("last_backup") != today:
                 await operations.snapshot()

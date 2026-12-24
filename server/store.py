@@ -288,6 +288,16 @@ def init(recover_queue=False):
             PRAGMA user_version=3;
             COMMIT;
             """)
+        if db.execute("PRAGMA user_version").fetchone()[0] < 4:
+            # Keep challenges compatible with 2.2.0–2.2.2 if an upgrade rolls back.
+            db.executescript("""
+            BEGIN IMMEDIATE;
+            CREATE TABLE cf_prompts(nonce TEXT PRIMARY KEY, uid INTEGER NOT NULL,
+                mid INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+                next_try REAL NOT NULL DEFAULT 0);
+            PRAGMA user_version=4;
+            COMMIT;
+            """)
     configure(Config(**get("config", {})))
     bot.ADMIN_ID = get("admin", 0)
     if not recover_queue:
@@ -363,7 +373,10 @@ def backup(rollback=False):
             src.backup(dest)
             dest.execute("PRAGMA journal_mode=DELETE")
             dest.execute("DELETE FROM settings WHERE key='desk.restore'")
-            if dest.execute("PRAGMA user_version").fetchone()[0] >= 3:
+            version = dest.execute("PRAGMA user_version").fetchone()[0]
+            if version >= 4:
+                dest.execute("DELETE FROM cf_prompts")
+            if version >= 3:
                 dest.execute("UPDATE inbox SET body='' WHERE status='done'")
                 dest.execute("DELETE FROM fallback_challenges")
                 dest.execute("DELETE FROM broadcasts")
@@ -396,7 +409,10 @@ def restore(path):
         with bot.db() as dest:
             src.backup(dest)
             dest.execute("PRAGMA journal_mode=WAL")
-            if dest.execute("PRAGMA user_version").fetchone()[0] >= 3:
+            version = dest.execute("PRAGMA user_version").fetchone()[0]
+            if version >= 4:
+                dest.execute("DELETE FROM cf_prompts")
+            if version >= 3:
                 dest.execute("UPDATE inbox SET body='' WHERE status='done'")
                 dest.execute("DELETE FROM fallback_challenges")
                 dest.execute("DELETE FROM broadcasts")

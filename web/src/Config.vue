@@ -239,7 +239,9 @@ function cleanup() {
         <label
           >验证提示<textarea rows="2" v-model="c.verification_text" />
         </label>
+        <p>通过后自动删除验证提示和按钮，保留访客原消息。</p>
         <label>验证通过回复<input v-model="c.verify_success" /></label>
+        <p>仅在没有待转发的消息时发送这条回复。</p>
         <label
           ><Switch v-model="c.smart_verify" /> 延长活跃联系人的验证间隔</label
         >
@@ -592,7 +594,7 @@ function cleanup() {
             {{ settings.upload.ok ? '成功' : '失败，请检查凭据与路径' }}
           </p>
         </div>
-        <p>Relay Desk · v2.2.2 · SQLite WAL</p>
+        <p>Relay Desk · v2.2.3 · SQLite WAL</p>
         <label
           ><Switch v-model="c.backup" /> 每日备份，手动及自动合计保留 7
           份</label

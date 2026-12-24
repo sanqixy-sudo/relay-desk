@@ -6,7 +6,7 @@
 
 在 Telegram 或浏览器回复私信，集中处理验证、广告隔离和误判。
 
-[![Version](https://img.shields.io/badge/Relay_Desk-v2.2.2-18181b)](https://github.com/sanqixy-sudo/relay-desk/releases/tag/v2.2.2)
+[![Version](https://img.shields.io/badge/Relay_Desk-v2.2.3-18181b)](https://github.com/sanqixy-sudo/relay-desk/releases/tag/v2.2.3)
 [![License](https://img.shields.io/badge/license-MIT-15803d)](LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-Compose_v2-2563eb?logo=docker&logoColor=white)](docker-compose.yml)
 [![UI](https://img.shields.io/badge/shadcn%2Fvue-Vue_3-18181b?logo=shadcnui)](web/components.json)
@@ -24,7 +24,7 @@
 在已安装 Docker Engine、Compose v2、Bash、curl 和 tar 的 Linux 服务器上，以 root 运行以下命令。首次构建需要访问 GitHub、Docker Hub、npm 和 PyPI。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.2/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.3/install.sh | bash
 ```
 
 [查看脚本](install.sh) · 脚本下载指定版本的源码，优先下载并校验 AMD64 或 ARM64 发布镜像，暂时取不到清单时从源码构建。部署目录为 `/opt/relay-desk`，仅监听 `127.0.0.1:13333`。已有同名项目、目录或数据卷时停止，不覆盖旧数据。
@@ -40,12 +40,12 @@ curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.2/inst
 cd /opt/relay-desk && docker compose exec relay python store.py setup-code
 ```
 
-## 从 v2.2.0 或 v2.2.1 升级
+## 从 v2.2.0 至 v2.2.2 升级
 
 如使用默认一键安装，请在原服务器以 root 执行。升级前自动保存数据库快照，保留账号、设置、数据卷和端口。完成后刷新网页。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.2/install.sh | bash -s -- --upgrade
+curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.3/install.sh | bash -s -- --upgrade
 ```
 
 管理员密码至少需要 6 个字符。登录后可直接修改设置、管理账号和导出数据，请保护登录会话，在共用设备上及时退出。

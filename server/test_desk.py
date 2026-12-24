@@ -797,6 +797,84 @@ class RelayTests(Isolated, unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await relay.turnstile(body)
 
+    async def test_cf_prompt_cleanup_after_restart_and_delivery(self):
+        store.put(
+            "config", {"captcha": "turnstile", "public_url": "https://desk.example"}
+        )
+        store.put("admin", 456)
+        store.init()
+        with patch.object(Message, "reply_text", new_callable=AsyncMock) as reply:
+            reply.return_value = make_message(mid=101)
+            await relay.receive(make_message(mid=7))
+        nonce = store.first("SELECT nonce FROM challenges WHERE uid=42")["nonce"]
+        self.assertIn(
+            nonce,
+            reply.await_args.kwargs["reply_markup"].inline_keyboard[0][0].web_app.url,
+        )
+        store.init(recover_queue=True)
+        tg = AsyncMock()
+        tg.defaults = None
+        tg.send_message.return_value = make_message(mid=300)
+        data = {"initData": "fixture", "nonce": nonce, "token": "tok"}
+        result = {
+            "success": True,
+            "action": "relay",
+            "cdata": nonce,
+            "hostname": "desk.example",
+        }
+        with (
+            patch.object(relay, "identity", return_value=42),
+            patch.object(relay, "client", return_value=tg),
+            patch.object(relay, "siteverify", side_effect=[{"success": False}, result]),
+        ):
+            with self.assertRaises(ValueError):
+                await relay.turnstile(data)
+            await relay.cleanup_cf_prompts()
+            tg.delete_message.assert_not_awaited()
+            await relay.turnstile(data)
+            tg.delete_message.assert_awaited_once_with(42, 101)
+            tg.send_message.assert_not_awaited()
+            self.assertIsNone(store.first("SELECT 1 FROM cf_prompts"))
+            row = store.first("SELECT * FROM inbox WHERE uid=42 AND mid=7")
+            self.assertEqual(row["status"], "queued")
+            store.run("UPDATE inbox SET status='checking' WHERE uid=42 AND mid=7")
+            await relay.deliver(row, tg)
+            tg.set_message_reaction.assert_awaited_once_with(42, 7, "👌")
+            tg.delete_message.assert_awaited_once_with(42, 101)
+
+    async def test_cf_cleanup_retry_is_scoped_to_old_prompt(self):
+        store.cfg.captcha = "turnstile"
+        store.cfg.public_url = "https://desk.example"
+        store.run("INSERT INTO challenges VALUES('old',42,?)", time.time() + 60)
+        store.run("INSERT INTO cf_prompts(nonce,uid,mid) VALUES('old',42,11)")
+        tg = AsyncMock()
+        tg.delete_message.side_effect = [BadRequest("unavailable"), True]
+        result = {
+            "success": True,
+            "action": "relay",
+            "cdata": "old",
+            "hostname": "desk.example",
+        }
+        with (
+            patch.object(relay, "identity", return_value=42),
+            patch.object(relay, "client", return_value=tg),
+            patch.object(relay, "siteverify", return_value=result),
+        ):
+            await relay.turnstile(
+                {"initData": "fixture", "nonce": "old", "token": "tok"}
+            )
+            self.assertTrue(bot.is_verified(42))
+            tg.send_message.assert_awaited_once_with(42, store.cfg.verify_success)
+            await relay.cleanup_cf_prompts()
+            tg.delete_message.assert_awaited_once_with(42, 11)
+            store.run("INSERT INTO challenges VALUES('new',42,?)", time.time() + 60)
+            store.run("INSERT INTO cf_prompts(nonce,uid,mid) VALUES('new',42,12)")
+            store.run("UPDATE cf_prompts SET next_try=0")
+            await relay.cleanup_cf_prompts()
+            self.assertEqual(tg.delete_message.await_count, 2)
+            tg.delete_message.assert_awaited_with(42, 11)
+            self.assertEqual(store.rows("SELECT mid FROM cf_prompts"), [{"mid": 12}])
+
     async def test_admin_menu_and_permissions(self):
         bot.ADMIN_ID = 42
         store.put("old_admins", [33])
@@ -1180,6 +1258,7 @@ class RelayTests(Isolated, unittest.IsolatedAsyncioTestCase):
     async def test_cf_outage_fallback_one_time(self):
         store.configure(store.Config(cf_fallback=True, captcha="turnstile"))
         store.run("INSERT INTO challenges VALUES('one',42,?)", time.time() + 60)
+        store.run("INSERT INTO cf_prompts(nonce,uid,mid) VALUES('one',42,99)")
         fake = AsyncMock()
         body = {"initData": "fixture", "nonce": "one", "token": "tok"}
         with (
@@ -1193,6 +1272,7 @@ class RelayTests(Isolated, unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await relay.turnstile(body)
         fake.send_message.assert_awaited_once()
+        fake.delete_message.assert_awaited_once_with(42, 99)
 
     async def test_remote_encrypted_upload(self):
         from urllib.parse import urlsplit

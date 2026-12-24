@@ -8,10 +8,10 @@
 
 ## 升级默认安装
 
-已通过一键脚本安装 v2.2.0 或 v2.2.1 且保留默认路径、端口及 Compose 文件时，在原服务器以 root 执行以下命令。请先确保原服务运行正常。
+已通过一键脚本安装 v2.2.0 至 v2.2.2 且保留默认路径、端口及 Compose 文件时，在原服务器以 root 执行以下命令。请先确保原服务运行正常。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.2/install.sh | bash -s -- --upgrade
+curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.3/install.sh | bash -s -- --upgrade
 ```
 
 脚本检查部署参数和数据卷，在原数据卷中保存快照并切换镜像。升级期间机器人短暂重启。新容器健康检查通过后才更新 `.env`，未通过会尝试切回旧镜像。完成后刷新网页。请另行保管主密钥备份。
@@ -20,20 +20,20 @@ curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.2/inst
 
 1. 将本次代码合入自己的默认分支。Fork 的 Actions 默认可能停用，在仓库的 Actions 页面启用。运行工作流所需的包写入权限已在发布任务中声明。组织策略仍须允许创建 Packages。
 2. 分支提交和拉取请求执行后端测试、前端类型检查与构建、AMD64 及 ARM64 原生容器测试。手动运行也只验收。ARM64 使用 GitHub 托管的 `ubuntu-24.04-arm`，私有仓库需确认该 runner 可用。
-3. 验收通过后，在 GitHub Releases 基于已合并的提交创建新的稳定标签，例如 `v2.2.2`。只有推送 `v主版本.次版本.修订号` 才会发布。发布任务使用 `GITHUB_TOKEN` 和 Buildx 推送同名版本与 `latest`。无需在仓库保存机器人密钥。
-4. 在 Actions 确认发布成功，打开 Packages 核对镜像及两个架构。GHCR 包可能默认为私有。公开项目可在 Package settings 中将包设为 Public。私有部署应在服务器通过 `docker login ghcr.io` 使用仅有读取权限的凭据。若仓库改名，请在服务器设置 `RELAY_IMAGE=ghcr.io/小写所有者/小写仓库名:v2.2.2`。
+3. 验收通过后，在 GitHub Releases 基于已合并的提交创建新的稳定标签，例如 `v2.2.3`。只有推送 `v主版本.次版本.修订号` 才会发布。发布任务使用 `GITHUB_TOKEN` 和 Buildx 推送同名版本与 `latest`。无需在仓库保存机器人密钥。
+4. 在 Actions 确认发布成功，打开 Packages 核对镜像及两个架构。GHCR 包可能默认为私有。公开项目可在 Package settings 中将包设为 Public。私有部署应在服务器通过 `docker login ghcr.io` 使用仅有读取权限的凭据。若仓库改名，请在服务器设置 `RELAY_IMAGE=ghcr.io/小写所有者/小写仓库名:v2.2.3`。
 
 ## 使用本地构建的 AMD64 镜像
 
-如果手头已有 `relay-desk-v2.2.2-linux-amd64.tar.gz`，将其与 `docker-compose.yml` 放在服务器同一目录。仅适合 Linux x86_64。无需等待首次发布，执行
+如果手头已有 `relay-desk-v2.2.3-linux-amd64.tar.gz`，将其与 `docker-compose.yml` 放在服务器同一目录。仅适合 Linux x86_64。无需等待首次发布，执行
 
 ```bash
-docker load -i relay-desk-v2.2.2-linux-amd64.tar.gz
-RELAY_IMAGE=relay-desk:v2.2.2 docker compose up -d --wait
+docker load -i relay-desk-v2.2.3-linux-amd64.tar.gz
+RELAY_IMAGE=relay-desk:v2.2.3 docker compose up -d --wait
 docker compose exec relay python store.py setup-code
 ```
 
-在同目录的 `.env` 保存 `RELAY_IMAGE=relay-desk:v2.2.2`，后续命令会继续使用本地镜像。切换到 GHCR 时再修改该值。服务器上应另外保存数据卷和密钥卷。
+在同目录的 `.env` 保存 `RELAY_IMAGE=relay-desk:v2.2.3`，后续命令会继续使用本地镜像。切换到 GHCR 时再修改该值。服务器上应另外保存数据卷和密钥卷。
 
 ## 服务器及面板
 
@@ -42,7 +42,7 @@ docker compose exec relay python store.py setup-code
 把仓库根目录的 [docker-compose.yml](../docker-compose.yml) 复制到服务器的 `/opt/relay-desk` 目录。容器内服务继续使用 8090，宿主机默认监听 `127.0.0.1:13333`。生产环境建议在同目录 `.env` 填入实际发布的镜像版本来固定升级时机，例如
 
 ```dotenv
-RELAY_IMAGE=ghcr.io/sanqixy-sudo/relay-desk:v2.2.2
+RELAY_IMAGE=ghcr.io/sanqixy-sudo/relay-desk:v2.2.3
 RELAY_PORT=13333
 ```
 
@@ -100,7 +100,7 @@ location / {
 ### 测试 Cloudflare Turnstile
 
 1. 在 Cloudflare Turnstile 创建 Managed 组件，将实际站点主机名加入允许列表。通过该 HTTPS 域名打开「人机验证」，选择 Cloudflare Turnstile。
-2. 输入本站域名（如 `https://relay.example.com`，不带路径），或点「使用当前域名」。此地址与「机器人设置」共用。填写 Site Key 和 Secret Key。已保存的私钥不会显示，留空表示沿用。
+2. 输入本站域名（如 `https://relay.example.com`，不带路径），或点「使用当前域名」。此地址与「机器人设置」共用。填写 Site Key 和 Secret Key。已保存的私钥默认打码，点眼睛可查看，留空表示沿用。
 3. 点「测试 CF 验证」并完成页面中的组件验证。此时无需先保存。服务端使用本次填写的私钥向 Cloudflare Siteverify 请求核验，还会核对主机名、操作名和一次性标识。只有全部通过才显示成功。测试不写入访客状态，不会触发机器人消息。演示密钥无法证明生产配置可用。
 4. 组件加载失败时检查浏览器拦截规则和网络。域名未授权时检查 Turnstile 允许列表。私钥错误时核对两把密钥是否属于同一组件。服务器连接失败时检查容器访问 `challenges.cloudflare.com` 的能力。
 5. 测试通过后直接保存设置。用另一个 Telegram 账号发 `/verify`，通过机器人下发的限时按钮验收 Telegram 身份校验与消息放行。单独打开 `/verify` 不含 Telegram 签名和一次性标识，不能验证身份。
@@ -108,6 +108,8 @@ location / {
 ### 验证与广告
 
 默认启用本地随机题。可关闭、指定题型或勾选题库。验证失败默认 2 次锁定 6 小时，可在联系人页解锁。网页验证临时链接和本地题目有效期 2 分钟，过期后重新发送 /start。首条咨询暂存 5 分钟，期间请勿连续发送多条消息。验证完成后首条有效消息自动提交审核。
+
+Turnstile 通过后，机器人自动删除本次验证提示和「打开安全验证」按钮，保留访客原消息与送达回执。切换到备用题时也会移除原按钮。清理失败会在后台最多重试两次，过期链接由后台定期清理。旧版本未记录验证提示的消息 ID，升级前发出的提示无法自动删除。
 
 广告过滤默认关闭。填写公网 HTTPS 的 OpenAI 兼容基础地址（通常以 /v1 结尾）、密钥、模型后建议选轻度。主接口与备用接口各自手动填写地址、API Key 和模型 ID，可单独测试。启用备用后，主接口超时或格式异常会改用备用模型。均失败时可选放行、转人工或延迟重试，重试耗尽转人工。审核开启且模型已配置时，自动提交文字、Telegram 照片及说明给所选接口，不需要勾选多模态。照片缩放至最长边 1280 像素并转为 JPEG。单张源文件上限 8 MiB、1600 万像素。图片文字、二维码推广由模型判断，不会自动打开二维码。视频、文档等只处理文字说明。开启合并等待后还会附带同一访客近一分钟最多五条已送达来信摘要，每条最多 160 字。请在欢迎语中告知访客数据用途。系统规则参考了 [tg-spam 的结构化判定思路](https://github.com/umputun/tg-spam/blob/master/lib/tgspam/openai.go)，中文提示词和分档策略可自定义。服务要求模型返回 score、category、reason 的 JSON 对象。
 
@@ -205,8 +207,8 @@ python3 -m venv server/.venv
 server/.venv/bin/python -m pip install -r server/requirements.lock
 server/.venv/bin/python -m unittest discover -s server -v
 (cd web && npm ci && npm run build)
-docker build -t relay-desk:v2.2.2 .
-RELAY_IMAGE=relay-desk:v2.2.2 docker compose up -d --wait
+docker build -t relay-desk:v2.2.3 .
+RELAY_IMAGE=relay-desk:v2.2.3 docker compose up -d --wait
 ```
 
 直接运行可在 server 目录执行 `.venv/bin/python -m uvicorn main:app --port 8090`，另开终端在同一目录运行 `.venv/bin/python store.py setup-code`。前端构建结果由 FastAPI 托管。GET /health 验证服务和数据库，机器人联网状态以后台为准。

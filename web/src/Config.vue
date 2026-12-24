@@ -9,6 +9,7 @@ import {
   RefreshCw,
 } from 'lucide-vue-next';
 import CfTest from './CfTest.vue';
+import SecretField from './SecretField.vue';
 const origin = location.origin;
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -175,15 +176,14 @@ function cleanup() {
           当前状态 · {{ stats.state }} {{ stats.name ? '@' + stats.name : '' }}
           {{ stats.admin ? ' · 管理员 ' + stats.admin : '' }}
         </p>
-        <label
-          >1. 机器人 Token<input
-            type="password"
-            autocomplete="off"
-            v-model="token"
-            :placeholder="
-              stats.name ? '已保存，填写新值可更换令牌' : '从 @BotFather 获取'
-            "
-        /></label>
+        <SecretField
+          v-model.trim="token"
+          field="token"
+          label="1. 机器人 Token"
+          :saved="settings.secrets.token"
+          placeholder="从 @BotFather 获取"
+          hint="填写新令牌后点「校验并连接」更换。"
+        />
         <div class="actions">
           <Button
             :disabled="busy || !token"
@@ -271,7 +271,16 @@ function cleanup() {
             {{ modes[k] }}</label
           >
         </div>
-        <template v-if="c.captcha === 'turnstile'">
+        <template
+          v-if="
+            c.captcha === 'turnstile' ||
+            settings.secrets.cf_secret ||
+            c.site_key
+          "
+        >
+          <p v-if="c.captcha !== 'turnstile'">
+            以下为 Cloudflare 配置。当前验证方式未启用 Turnstile。
+          </p>
           <label
             >本站域名（HTTPS）<input
               v-model.trim="c.public_url"
@@ -289,17 +298,14 @@ function cleanup() {
             访客验证页 · {{ c.public_url.replace(/\/+$/, '') }}/verify
           </p>
           <label>Site Key<input v-model.trim="c.site_key" /></label
-          ><label
-            >Secret Key<input
-              type="password"
-              autocomplete="off"
-              v-model.trim="c.cf_secret"
-              :placeholder="
-                settings.secrets.cf_secret
-                  ? '已保存，留空沿用原密钥'
-                  : '填写私钥'
-              "
-          /></label>
+          ><SecretField
+            v-model.trim="c.cf_secret"
+            field="cf_secret"
+            label="Secret Key"
+            :saved="settings.secrets.cf_secret"
+            placeholder="填写私钥"
+            hint="留空沿用已保存的私钥。"
+          />
           <CfTest :config="c" />
           <label
             ><Switch v-model="c.cf_fallback" /> Cloudflare 服务异常时在 Telegram
@@ -373,17 +379,14 @@ function cleanup() {
             v-model.trim="c.api_base"
             placeholder="https://api.example.com/v1"
         /></label>
-        <label
-          >API Key<input
-            type="password"
-            autocomplete="off"
-            v-model.trim="c.api_key"
-            :placeholder="
-              settings.secrets.api_key
-                ? '已保存，更换地址需重新输入'
-                : '输入密钥'
-            "
-        /></label>
+        <SecretField
+          v-model.trim="c.api_key"
+          field="api_key"
+          label="主接口 API Key"
+          :saved="settings.secrets.api_key"
+          placeholder="输入密钥"
+          hint="更换主接口地址时请重新填写。"
+        />
         <label
           >主接口模型 ID<input
             v-model.trim="c.model"
@@ -413,23 +416,30 @@ function cleanup() {
           ><Switch v-model="c.fallback_enabled" />
           主接口异常时切换到备用接口</label
         >
-        <div v-if="c.fallback_enabled" class="inset">
+        <div
+          v-if="
+            c.fallback_enabled ||
+            settings.secrets.fallback_key ||
+            c.fallback_base
+          "
+          class="inset"
+        >
+          <p v-if="!c.fallback_enabled">
+            备用接口已关闭，以下配置不会参与自动审核。
+          </p>
           <label
             >备用接口地址<input
               v-model.trim="c.fallback_base"
               placeholder="https://backup.example.com/v1"
           /></label>
-          <label
-            >备用 API Key<input
-              type="password"
-              autocomplete="off"
-              v-model.trim="c.fallback_key"
-              :placeholder="
-                settings.secrets.fallback_key
-                  ? '已保存，更换地址需重新输入'
-                  : '输入备用接口密钥'
-              "
-          /></label>
+          <SecretField
+            v-model.trim="c.fallback_key"
+            field="fallback_key"
+            label="备用 API Key"
+            :saved="settings.secrets.fallback_key"
+            placeholder="输入备用接口密钥"
+            hint="更换备用接口地址时请重新填写。"
+          />
           <label
             >备用接口模型 ID<input
               v-model.trim="c.fallback_model"
@@ -565,18 +575,14 @@ function cleanup() {
             >{{ c.remote === 's3' ? 'Access Key ID' : '用户名'
             }}<input v-model.trim="c.remote_user"
           /></label>
-          <label
-            >{{ c.remote === 's3' ? 'Secret Access Key' : '应用密码'
-            }}<input
-              type="password"
-              autocomplete="off"
-              v-model="c.remote_secret"
-              :placeholder="
-                settings.secrets.remote_secret
-                  ? '已保存，更换目标需重新输入'
-                  : '输入凭据'
-              "
-          /></label>
+          <SecretField
+            v-model="c.remote_secret"
+            field="remote_secret"
+            :label="c.remote === 's3' ? 'Secret Access Key' : '应用密码'"
+            :saved="settings.secrets.remote_secret"
+            placeholder="输入凭据"
+            hint="更换备份目标时请重新填写。"
+          />
           <p>
             先保存，再下载一次备份即可触发上传。每日自动备份也会上传。远端文件用
             master.key 加密，请单独保管密钥。
@@ -586,7 +592,7 @@ function cleanup() {
             {{ settings.upload.ok ? '成功' : '失败，请检查凭据与路径' }}
           </p>
         </div>
-        <p>Relay Desk · v2.2.1 · SQLite WAL</p>
+        <p>Relay Desk · v2.2.2 · SQLite WAL</p>
         <label
           ><Switch v-model="c.backup" /> 每日备份，手动及自动合计保留 7
           份</label
@@ -649,7 +655,7 @@ function cleanup() {
     </section>
     <section v-if="page === 6" class="panel">
       <h2>可选设置</h2>
-      <details class="mt-4">
+      <details open class="mt-4 border-t pt-4">
         <summary>机器人名称与转发来源</summary>
         <label
           >机器人显示名称<input
@@ -664,7 +670,7 @@ function cleanup() {
         >
         <p>管理卡片仍显示联系人身份。媒体内容本身可能含有个人信息。</p>
       </details>
-      <details class="mt-4">
+      <details open class="mt-4 border-t pt-4">
         <summary>访客欢迎语与联系方式</summary>
         <label>欢迎语<textarea rows="3" v-model="c.welcome" /></label>
         <p>访客发送 /start 时收到这段话。留空可关闭欢迎语。</p>
@@ -677,7 +683,7 @@ function cleanup() {
           访客可点击欢迎语下方的「联系方式」打开此链接。留空隐藏按钮，不想公开个人账号时请留空。
         </p>
       </details>
-      <details class="mt-4">
+      <details open class="mt-4 border-t pt-4">
         <summary>
           快捷回复与离线自动回复 · 离线回复{{ c.offline ? '已开启' : '已关闭' }}
         </summary>
@@ -689,9 +695,7 @@ function cleanup() {
         <p>
           需手动开关。开启后，消息转交成功时自动回复，每位访客每小时最多一次。
         </p>
-        <label v-if="c.offline"
-          >离线回复内容<textarea v-model="c.away" />
-        </label>
+        <label>离线回复内容<textarea v-model="c.away" /></label>
       </details>
     </section>
     <section class="panel" v-if="page === 11">
@@ -754,6 +758,7 @@ function cleanup() {
         {{ settings.commands.sync.message }}
       </p>
       <details
+        open
         v-for="(role, k) in { public: '访客', admin: '管理员' }"
         :key="k"
         class="mt-3"

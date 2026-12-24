@@ -8,10 +8,10 @@
 
 ## 升级默认安装
 
-已通过一键脚本安装 v2.2.0 且保留默认路径、端口及 Compose 文件时，在原服务器以 root 执行以下命令。请先确保原服务运行正常。
+已通过一键脚本安装 v2.2.0 或 v2.2.1 且保留默认路径、端口及 Compose 文件时，在原服务器以 root 执行以下命令。请先确保原服务运行正常。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.1/install.sh | bash -s -- --upgrade
+curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.2/install.sh | bash -s -- --upgrade
 ```
 
 脚本检查部署参数和数据卷，在原数据卷中保存快照并切换镜像。升级期间机器人短暂重启。新容器健康检查通过后才更新 `.env`，未通过会尝试切回旧镜像。完成后刷新网页。请另行保管主密钥备份。
@@ -20,20 +20,20 @@ curl -fsSL https://raw.githubusercontent.com/sanqixy-sudo/relay-desk/v2.2.1/inst
 
 1. 将本次代码合入自己的默认分支。Fork 的 Actions 默认可能停用，在仓库的 Actions 页面启用。运行工作流所需的包写入权限已在发布任务中声明。组织策略仍须允许创建 Packages。
 2. 分支提交和拉取请求执行后端测试、前端类型检查与构建、AMD64 及 ARM64 原生容器测试。手动运行也只验收。ARM64 使用 GitHub 托管的 `ubuntu-24.04-arm`，私有仓库需确认该 runner 可用。
-3. 验收通过后，在 GitHub Releases 基于已合并的提交创建新的稳定标签，例如 `v2.2.1`。只有推送 `v主版本.次版本.修订号` 才会发布。发布任务使用 `GITHUB_TOKEN` 和 Buildx 推送同名版本与 `latest`。无需在仓库保存机器人密钥。
-4. 在 Actions 确认发布成功，打开 Packages 核对镜像及两个架构。GHCR 包可能默认为私有。公开项目可在 Package settings 中将包设为 Public。私有部署应在服务器通过 `docker login ghcr.io` 使用仅有读取权限的凭据。若仓库改名，请在服务器设置 `RELAY_IMAGE=ghcr.io/小写所有者/小写仓库名:v2.2.1`。
+3. 验收通过后，在 GitHub Releases 基于已合并的提交创建新的稳定标签，例如 `v2.2.2`。只有推送 `v主版本.次版本.修订号` 才会发布。发布任务使用 `GITHUB_TOKEN` 和 Buildx 推送同名版本与 `latest`。无需在仓库保存机器人密钥。
+4. 在 Actions 确认发布成功，打开 Packages 核对镜像及两个架构。GHCR 包可能默认为私有。公开项目可在 Package settings 中将包设为 Public。私有部署应在服务器通过 `docker login ghcr.io` 使用仅有读取权限的凭据。若仓库改名，请在服务器设置 `RELAY_IMAGE=ghcr.io/小写所有者/小写仓库名:v2.2.2`。
 
 ## 使用本地构建的 AMD64 镜像
 
-如果手头已有 `relay-desk-v2.2.1-linux-amd64.tar.gz`，将其与 `docker-compose.yml` 放在服务器同一目录。仅适合 Linux x86_64。无需等待首次发布，执行
+如果手头已有 `relay-desk-v2.2.2-linux-amd64.tar.gz`，将其与 `docker-compose.yml` 放在服务器同一目录。仅适合 Linux x86_64。无需等待首次发布，执行
 
 ```bash
-docker load -i relay-desk-v2.2.1-linux-amd64.tar.gz
-RELAY_IMAGE=relay-desk:v2.2.1 docker compose up -d --wait
+docker load -i relay-desk-v2.2.2-linux-amd64.tar.gz
+RELAY_IMAGE=relay-desk:v2.2.2 docker compose up -d --wait
 docker compose exec relay python store.py setup-code
 ```
 
-在同目录的 `.env` 保存 `RELAY_IMAGE=relay-desk:v2.2.1`，后续命令会继续使用本地镜像。切换到 GHCR 时再修改该值。服务器上应另外保存数据卷和密钥卷。
+在同目录的 `.env` 保存 `RELAY_IMAGE=relay-desk:v2.2.2`，后续命令会继续使用本地镜像。切换到 GHCR 时再修改该值。服务器上应另外保存数据卷和密钥卷。
 
 ## 服务器及面板
 
@@ -42,7 +42,7 @@ docker compose exec relay python store.py setup-code
 把仓库根目录的 [docker-compose.yml](../docker-compose.yml) 复制到服务器的 `/opt/relay-desk` 目录。容器内服务继续使用 8090，宿主机默认监听 `127.0.0.1:13333`。生产环境建议在同目录 `.env` 填入实际发布的镜像版本来固定升级时机，例如
 
 ```dotenv
-RELAY_IMAGE=ghcr.io/sanqixy-sudo/relay-desk:v2.2.1
+RELAY_IMAGE=ghcr.io/sanqixy-sudo/relay-desk:v2.2.2
 RELAY_PORT=13333
 ```
 
@@ -84,6 +84,12 @@ location / {
 3. 用自己的 Telegram 账号私聊该机器人，发送 `/myid`。收到数字 ID 后在网页输入该 ID，点击「发送绑定请求」。在 Telegram 核对短码并确认，回网页点击「已确认，完成绑定」。两分钟内完成。绑定前没有用户中继功能。以后所有人都可以私聊查询自己的 ID。
 4. 在「机器人设置」填写当前站点的 HTTPS 地址，不带路径，保存。配置欢迎语、联系方式、快捷回复、每分钟限速和离线回复。离线回复每位联系人每小时至多一次。
 5. 在「安全中心」启用验证器并离线保存一次性恢复码。推荐再添加通行密钥。启用动态验证后所有登录方式均需动态码或恢复码。Telegram 登录时只确认本人主动发起且短码一致的请求。会话有效期 7 天，可在设备列表注销。更换域名前先在旧地址移除通行密钥并清空公网地址。
+
+### 查看和复制凭据
+
+在「机器人设置」「广告识别」「人机验证」或「数据备份」中点击眼睛，查看机器人 Token、主备 API Key、Turnstile Secret Key、WebDAV 应用密码或 S3 Secret Access Key。输入框有新内容时会预览当前输入，清空输入框后可重新查看已保存的值。点击「复制」会写入系统剪贴板。30 秒后、切换标签页或离开当前设置页面时自动隐藏，剪贴板内容仍由系统管理。
+
+仅已登录的管理会话可按项读取凭据，日志记录查看时间与类别。已保存的明文不会填入编辑表单。更换 AI 接口或异地备份目标时请重新填写对应凭据。
 
 ### Telegram 入口和命令
 
@@ -199,8 +205,8 @@ python3 -m venv server/.venv
 server/.venv/bin/python -m pip install -r server/requirements.lock
 server/.venv/bin/python -m unittest discover -s server -v
 (cd web && npm ci && npm run build)
-docker build -t relay-desk:v2.2.1 .
-RELAY_IMAGE=relay-desk:v2.2.1 docker compose up -d --wait
+docker build -t relay-desk:v2.2.2 .
+RELAY_IMAGE=relay-desk:v2.2.2 docker compose up -d --wait
 ```
 
 直接运行可在 server 目录执行 `.venv/bin/python -m uvicorn main:app --port 8090`，另开终端在同一目录运行 `.venv/bin/python store.py setup-code`。前端构建结果由 FastAPI 托管。GET /health 验证服务和数据库，机器人联网状态以后台为准。

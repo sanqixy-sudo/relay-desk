@@ -382,7 +382,7 @@ async function logout() {
               class="row"
             >
               <span>{{ log.event }}</span>
-              <p class="grow truncate">{{ log.detail }}</p>
+              <p class="min-w-0 flex-1 wrap-anywhere">{{ log.detail }}</p>
               <small>{{ log.created_at }}</small>
             </div>
             <p v-if="!stats.logs.length" class="empty"><Inbox />暂无活动</p>

@@ -161,7 +161,7 @@ async function update(change?: any) {
           </p>
           <p v-if="!person.recent.length">暂无消息</p>
         </details>
-        <details>
+        <details open>
           <summary>广告复核记录</summary>
           <p class="pre" v-for="r in person.reviews" :key="r.mid">
             {{ r.created_at }} · {{ r.score }} 分 · {{ r.action }}<br />{{
@@ -170,7 +170,7 @@ async function update(change?: any) {
           </p>
           <p v-if="!person.reviews.length">暂无复核</p>
         </details>
-        <details>
+        <details open>
           <summary>最近操作</summary>
           <p v-for="(e, i) in person.events" :key="i">
             {{ e.created_at }} · {{ e.event }}

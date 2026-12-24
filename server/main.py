@@ -220,13 +220,33 @@ async def cf_test(request: Request, d: dict):
     return {"ok": True, "hostname": host}
 
 
+CONFIG_SECRETS = {
+    "api_key": "主接口 API Key",
+    "fallback_key": "备用 API Key",
+    "cf_secret": "Turnstile Secret Key",
+    "remote_secret": "异地备份凭据",
+}
+
+
+@api.post("/settings/reveal/{field}")
+async def reveal_secret(request: Request, field: str):
+    accounts.limit(request, "reveal-secret", 30)
+    if field == "token":
+        label, value = "机器人 Token", get("token")
+    elif field in CONFIG_SECRETS:
+        label, value = CONFIG_SECRETS[field], getattr(cfg, field)
+    else:
+        raise HTTPException(404, "不支持查看此项")
+    require(value, "尚未保存此项", 404)
+    audit("查看凭据", label)
+    return {"value": value}
+
+
 @api.get("/settings")
 async def settings():
     data = cfg.model_dump()
-    secrets = {
-        k: bool(data.pop(k))
-        for k in ("api_key", "cf_secret", "fallback_key", "remote_secret")
-    }
+    secrets = {k: bool(data.pop(k)) for k in CONFIG_SECRETS}
+    secrets["token"] = bool(get("token"))
     return {
         "config": data,
         "secrets": secrets,
@@ -256,7 +276,7 @@ async def settings():
 
 def proposal(data):
     data = data.copy()
-    for key in ("api_key", "fallback_key", "cf_secret", "remote_secret"):
+    for key in CONFIG_SECRETS:
         if key in data and not data[key].strip():
             data.pop(key)
     config = store.Config.model_validate({**cfg.model_dump(), **data})

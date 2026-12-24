@@ -198,7 +198,7 @@ const states: Record<string, string> = {
         :key="log.id"
       >
         <span>{{ log.event }}</span>
-        <p class="grow truncate">{{ log.detail }}</p>
+        <p class="min-w-0 flex-1 wrap-anywhere">{{ log.detail }}</p>
         <small>{{ log.created_at }}</small>
       </div>
     </section>

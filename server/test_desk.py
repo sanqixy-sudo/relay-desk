@@ -175,6 +175,7 @@ class DeskTests(Isolated, unittest.TestCase):
         self.install()
         protected = (
             "settings",
+            "settings/reveal/token",
             "bot/bind",
             "bot/token",
             "bot/commands",
@@ -199,6 +200,41 @@ class DeskTests(Isolated, unittest.TestCase):
         self.post("logout")
         for path in protected:
             self.assertEqual(self.post(path).status_code, 401)
+
+    def test_reveal_only_requested_credential(self):
+        self.install()
+        prefix = "settings/reveal/"
+        for field in ("token", "api_key", "owner", "config", "master.key", "prompt"):
+            self.assertEqual(self.post(prefix + field).status_code, 404)
+        values = {
+            key: secrets.token_urlsafe()
+            for key in (
+                "token",
+                "api_key",
+                "fallback_key",
+                "cf_secret",
+                "remote_secret",
+            )
+        }
+        store.put("token", values["token"])
+        store.configure(
+            store.Config(**{k: v for k, v in values.items() if k != "token"})
+        )
+        settings = self.client.get("/api/v1/settings")
+        self.assertEqual(settings.json()["secrets"], dict.fromkeys(values, True))
+        for key, value in values.items():
+            self.assertNotIn(value, settings.text)
+            response = self.post(prefix + key)
+            self.assertEqual(response.json(), {"value": value})
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertNotIn(key, settings.json()["config"])
+        logs = self.client.get("/api/v1/overview").json()["logs"]
+        self.assertEqual(sum(e["event"] == "查看凭据" for e in logs), len(values))
+        for value in values.values():
+            self.assertNotIn(value, str(logs))
+        self.assertEqual(main.proposal({"api_base": "https://new.example"}).api_key, "")
+        self.post("logout")
+        self.assertEqual(self.post(prefix + "token").status_code, 401)
 
     def test_settings_and_backup(self):
         self.install()
